@@ -13,7 +13,12 @@ const app = express();
 app.use(cors());
 app.use(express.json({ limit: '10mb' }));
 
-const UPLOADS_DIR = path.join(__dirname, 'uploads');
+const STORAGE_DIR = process.env.DATA_DIR ? path.resolve(process.env.DATA_DIR) : __dirname;
+if (!fs.existsSync(STORAGE_DIR)) {
+  fs.mkdirSync(STORAGE_DIR, { recursive: true });
+}
+
+const UPLOADS_DIR = path.join(STORAGE_DIR, 'uploads');
 if (!fs.existsSync(UPLOADS_DIR)) {
   fs.mkdirSync(UPLOADS_DIR, { recursive: true });
 }
@@ -42,8 +47,8 @@ const LOBBY_SECONDS = 30;
 const CALL_INTERVAL_MS = 2500;
 const TOTAL_BOARDS = 600;
 
-const DATA_FILE = path.join(__dirname, 'zina_bingo_data.json');
-const BACKUP_FILE = path.join(__dirname, 'zina_bingo_data.bak.json');
+const DATA_FILE = path.join(STORAGE_DIR, 'zina_bingo_data.json');
+const BACKUP_FILE = path.join(STORAGE_DIR, 'zina_bingo_data.bak.json');
 
 let store = {
   settings: {
@@ -80,7 +85,24 @@ function loadStore() {
       store.settings = { ...store.settings, ...(chosen.settings || {}) };
       store.users = chosen.users || {};
       store.requests = chosen.requests || {};
-      store.claimedBonusUsers = chosen.claimedBonusUsers || {};
+      store.claimedBonusUsers = {
+        ...(chosen.claimedBonusUsers || {}),
+        ...(backup && backup.claimedBonusUsers ? backup.claimedBonusUsers : {})
+      };
+    }
+
+    // Ensure every user who has claimed bonus or received welcome bonus is locked in claimedBonusUsers
+    for (const [uid, u] of Object.entries(store.users)) {
+      if (u && (u.bonusClaimed || u.welcomeBonusGiven || (Array.isArray(u.history) && u.history.some(h => h.type === 'welcome_bonus')))) {
+        u.bonusClaimed = true;
+        u.welcomeBonusGiven = true;
+        if (!store.claimedBonusUsers[uid]) {
+          store.claimedBonusUsers[uid] = {
+            claimedAt: u.createdAt || new Date().toISOString(),
+            amount: Number(u.bonus || store.settings.welcomeBonus || 0)
+          };
+        }
+      }
     }
   } catch (err) {
     console.error('Failed to load store:', err.message);
@@ -149,7 +171,8 @@ function addHistory(user, entry) {
 
 function normalizeUserRecord(u, key, info = {}) {
   if (!u || typeof u !== 'object') return null;
-  u.id = String(key);
+  const k = String(key);
+  u.id = k;
   if (info.firstName && info.firstName !== 'Guest') u.firstName = info.firstName;
   if (!u.firstName) u.firstName = 'Player';
   if (info.username) u.username = info.username;
@@ -162,10 +185,12 @@ function normalizeUserRecord(u, key, info = {}) {
   if (u.withd == null || !Number.isFinite(Number(u.withd))) u.withd = 0;
   if (u.winsCount == null || !Number.isFinite(Number(u.winsCount))) u.winsCount = 0;
   if (u.totalWon == null || !Number.isFinite(Number(u.totalWon))) u.totalWon = 0;
-  if (typeof u.bonusClaimed !== 'boolean') {
-    u.bonusClaimed = Boolean(u.welcomeBonusGiven || store.claimedBonusUsers[String(key)] || Number(u.bonus) > 0);
-  }
-  u.welcomeBonusGiven = u.bonusClaimed;
+
+  const hadWelcomeInHistory = u.history.some((h) => h && h.type === 'welcome_bonus');
+  const alreadyClaimed = Boolean(u.bonusClaimed || u.welcomeBonusGiven || store.claimedBonusUsers[k] || hadWelcomeInHistory);
+  u.bonusClaimed = alreadyClaimed;
+  u.welcomeBonusGiven = alreadyClaimed;
+
   if (!u.createdAt) u.createdAt = new Date().toISOString();
   return u;
 }
@@ -178,7 +203,7 @@ function getOrCreateUser(userId, info = {}) {
   if (!store.users[key]) {
     const alreadyClaimedBefore = Boolean(store.claimedBonusUsers[key]);
     const grantBonus = !alreadyClaimedBefore && defaultBonus > 0;
-    const initialBonus = grantBonus ? defaultBonus : 0;
+    const initialBonus = grantBonus ? Number(defaultBonus.toFixed(2)) : 0;
 
     store.users[key] = normalizeUserRecord({
       id: key,
@@ -191,17 +216,18 @@ function getOrCreateUser(userId, info = {}) {
       winsCount: 0,
       totalWon: 0,
       status: 'active',
-      bonusClaimed: grantBonus || alreadyClaimedBefore,
-      welcomeBonusGiven: grantBonus || alreadyClaimedBefore,
+      bonusClaimed: true,
+      welcomeBonusGiven: true,
       createdAt: new Date().toISOString(),
       history: []
     }, key, info);
 
+    store.claimedBonusUsers[key] = {
+      claimedAt: new Date().toISOString(),
+      amount: initialBonus
+    };
+
     if (grantBonus) {
-      store.claimedBonusUsers[key] = {
-        claimedAt: new Date().toISOString(),
-        amount: initialBonus
-      };
       addHistory(store.users[key], {
         type: 'welcome_bonus',
         amount: initialBonus,
@@ -212,15 +238,17 @@ function getOrCreateUser(userId, info = {}) {
   } else {
     const prevFirst = store.users[key].firstName;
     const prevUser = store.users[key].username;
+    const prevClaimed = store.users[key].bonusClaimed;
     normalizeUserRecord(store.users[key], key, info);
-    if (store.users[key].bonusClaimed && !store.claimedBonusUsers[key]) {
+
+    if (!store.claimedBonusUsers[key]) {
       store.claimedBonusUsers[key] = {
-        claimedAt: new Date().toISOString(),
+        claimedAt: store.users[key].createdAt || new Date().toISOString(),
         amount: Number(store.users[key].bonus || defaultBonus || 0)
       };
       changed = true;
     }
-    if (prevFirst !== store.users[key].firstName || prevUser !== store.users[key].username) {
+    if (prevFirst !== store.users[key].firstName || prevUser !== store.users[key].username || prevClaimed !== store.users[key].bonusClaimed) {
       changed = true;
     }
   }
@@ -257,7 +285,7 @@ function buildUserSummary(u) {
     totalWithdrawals: Number(Number(rec.withd || 0).toFixed(2)),
     winsCount,
     totalWon,
-    bonusClaimed: Boolean(rec.bonusClaimed || store.claimedBonusUsers[rec.id]),
+    bonusClaimed: true,
     status: rec.status || 'active',
     createdAt: rec.createdAt || '',
     history: hist,
@@ -513,7 +541,7 @@ function emitRoomStateToSocket(socket) {
   emitWalletToUser(key, socket);
 }
 
-function finalizeWinners(foundWinners) {
+async function finalizeWinners(foundWinners) {
   if (gameState.phase !== 'PLAYING' || !Array.isArray(foundWinners) || foundWinners.length === 0) {
     return;
   }
@@ -555,7 +583,7 @@ function finalizeWinners(foundWinners) {
     });
     emitWalletToUser(wKey);
   }
-  saveStore();
+  await saveStore();
 
   io.emit('game:win', {
     gid: gameState.gameId,
@@ -969,12 +997,12 @@ function formatHistoryText(user) {
     `• ጠቅላላ Deposit: *${summary.totalDeposits.toFixed(2)} ብር*\n` +
     `• ጠቅላላ Withdraw: *${summary.totalWithdrawals.toFixed(2)} ብር*\n` +
     `• ያሸነፉት ድል: *${summary.winsCount} ጊዜ (${summary.totalWon.toFixed(2)} ብር)*\n` +
-    `• ቦነስ ሁኔታ: *${summary.bonusClaimed ? 'ተወስዷል ✅' : 'አልተወሰደም'}*\n\n` +
+    `• ቦነስ ሁኔታ: *ተወስዷል ✅ (አንድ ጊዜ ብቻ)*\n\n` +
     lines.join('\n')
   );
 }
 
-function approveRequestById(reqId) {
+async function approveRequestById(reqId) {
   const reqObj = store.requests[reqId];
   if (!reqObj) return { ok: false, error: 'ጥያቄው አልተገኘም።' };
   if (reqObj.status !== 'pending') {
@@ -996,7 +1024,7 @@ function approveRequestById(reqId) {
       txNumber: reqObj.txNumber || '',
       reqId
     });
-    saveStore();
+    await saveStore();
     emitWalletToUser(uid);
 
     tgApi('sendMessage', {
@@ -1029,7 +1057,7 @@ function approveRequestById(reqId) {
       reqId,
       accountInfo: reqObj.accountInfo
     });
-    saveStore();
+    await saveStore();
     emitWalletToUser(uid);
 
     tgApi('sendMessage', {
@@ -1046,7 +1074,7 @@ function approveRequestById(reqId) {
   return { ok: false, error: 'ያልታወቀ የጥያቄ ዓይነት።' };
 }
 
-function rejectRequestById(reqId) {
+async function rejectRequestById(reqId) {
   const reqObj = store.requests[reqId];
   if (!reqObj) return { ok: false, error: 'ጥያቄው አልተገኘም።' };
   if (reqObj.status !== 'pending') {
@@ -1066,7 +1094,7 @@ function rejectRequestById(reqId) {
     amount: reqObj.amount,
     note: `${reqObj.type} rejected`
   });
-  saveStore();
+  await saveStore();
   emitWalletToUser(uid);
 
   const supportInfo = getSupportContactInfo();
@@ -1229,7 +1257,7 @@ async function handleBotMessage(msg) {
         txNumber: session.txNumber,
         reqId
       });
-      saveStore();
+      await saveStore();
       emitWalletToUser(user.id);
       adminSessions.delete(user.id);
 
@@ -1323,7 +1351,7 @@ async function handleBotMessage(msg) {
         reqId,
         accountInfo
       });
-      saveStore();
+      await saveStore();
       emitWalletToUser(user.id);
       adminSessions.delete(user.id);
 
@@ -1366,7 +1394,7 @@ async function handleBotMessage(msg) {
     if (isAdmin(user.id)) {
       if (session.mode === 'set_telebirr') {
         store.settings.telebirr = text;
-        saveStore();
+        await saveStore();
         adminSessions.delete(user.id);
         await tgApi('sendMessage', {
           chat_id: chatId,
@@ -1380,7 +1408,7 @@ async function handleBotMessage(msg) {
 
       if (session.mode === 'set_cbe') {
         store.settings.cbe = text;
-        saveStore();
+        await saveStore();
         adminSessions.delete(user.id);
         await tgApi('sendMessage', {
           chat_id: chatId,
@@ -1404,7 +1432,7 @@ async function handleBotMessage(msg) {
           return;
         }
         store.settings.welcomeBonus = bonusVal;
-        saveStore();
+        await saveStore();
         adminSessions.delete(user.id);
         await tgApi('sendMessage', {
           chat_id: chatId,
@@ -1444,7 +1472,7 @@ async function handleBotMessage(msg) {
           amount: bonusDelta,
           note: 'Admin bonus added'
         });
-        saveStore();
+        await saveStore();
         emitWalletToUser(targetId);
         adminSessions.delete(user.id);
 
@@ -1497,7 +1525,7 @@ async function handleBotMessage(msg) {
           amount: delta,
           note: 'Admin balance adjustment'
         });
-        saveStore();
+        await saveStore();
         emitWalletToUser(targetId);
         adminSessions.delete(user.id);
 
@@ -1543,7 +1571,7 @@ async function handleBotMessage(msg) {
         `👤 ስም: *${summary.name}*\n` +
         `🆔 ID: \`${user.id}\`\n` +
         `💰 Main Balance: *${summary.main.toFixed(2)} ብር*\n` +
-        `🎁 Bonus: *${summary.bonus.toFixed(2)} ብር* (${summary.bonusClaimed ? 'ቦነስ ተወስዷል ✅' : 'ቦነስ አልተወሰደም'})\n` +
+        `🎁 Bonus: *${summary.bonus.toFixed(2)} ብር* (ቦነስ ተወስዷል ✅ — አንድ ጊዜ ብቻ)\n` +
         `🏆 ድል: *${summary.winsCount} ጊዜ (${summary.totalWon.toFixed(2)} ብር)*\n` +
         `📊 አጠቃላይ (Main + Bonus): *${totalBal.toFixed(2)} ብር*`,
       parse_mode: 'Markdown',
@@ -1764,7 +1792,7 @@ async function handleBotCallback(cb) {
 
     const isApprove = data.startsWith('req_app_');
     const reqId = data.replace(/^req_(app|rej)_/, '');
-    const resObj = isApprove ? approveRequestById(reqId) : rejectRequestById(reqId);
+    const resObj = isApprove ? await approveRequestById(reqId) : await rejectRequestById(reqId);
 
     if (!resObj.ok) {
       await tgApi('answerCallbackQuery', {
@@ -1928,7 +1956,7 @@ app.get('/api/studio/export', requireStudioPin, (req, res) => {
   });
 });
 
-app.post('/api/studio/import', requireStudioPin, (req, res) => {
+app.post('/api/studio/import', requireStudioPin, async (req, res) => {
   const incoming = req.body?.data || req.body;
   if (!incoming || typeof incoming !== 'object' || !incoming.users || typeof incoming.users !== 'object') {
     return res.status(400).json({ ok: false, error: 'Invalid import payload.' });
@@ -1946,11 +1974,11 @@ app.post('/api/studio/import', requireStudioPin, (req, res) => {
       };
     }
   }
-  saveStore();
+  await saveStore();
   return res.json({ ok: true, usersCount: Object.keys(store.users).length });
 });
 
-app.post('/api/studio/settings', requireStudioPin, (req, res) => {
+app.post('/api/studio/settings', requireStudioPin, async (req, res) => {
   const { telebirr, cbe, welcomeBonus, minDeposit, minWithdraw } = req.body || {};
   if (typeof telebirr === 'string' && telebirr.trim()) store.settings.telebirr = telebirr.trim();
   if (typeof cbe === 'string' && cbe.trim()) store.settings.cbe = cbe.trim();
@@ -1963,11 +1991,11 @@ app.post('/api/studio/settings', requireStudioPin, (req, res) => {
   if (Number.isFinite(Number(minWithdraw)) && Number(minWithdraw) >= 1) {
     store.settings.minWithdraw = Number(minWithdraw);
   }
-  saveStore();
+  await saveStore();
   res.json({ ok: true, settings: store.settings });
 });
 
-app.post('/api/studio/balance', requireStudioPin, (req, res) => {
+app.post('/api/studio/balance', requireStudioPin, async (req, res) => {
   const targetId = String(req.body?.userId || '').trim();
   const delta = Number(req.body?.delta ?? req.body?.mainDelta ?? 0);
   const bonusDelta = Number(req.body?.bonusDelta || 0);
@@ -1982,14 +2010,12 @@ app.post('/api/studio/balance', requireStudioPin, (req, res) => {
   }
   targetUser.main = nextMain;
   targetUser.bonus = nextBonus;
-  if (bonusDelta > 0) {
-    targetUser.bonusClaimed = true;
-    targetUser.welcomeBonusGiven = true;
-    store.claimedBonusUsers[targetId] = store.claimedBonusUsers[targetId] || {
-      claimedAt: new Date().toISOString(),
-      amount: bonusDelta
-    };
-  }
+  targetUser.bonusClaimed = true;
+  targetUser.welcomeBonusGiven = true;
+  store.claimedBonusUsers[targetId] = store.claimedBonusUsers[targetId] || {
+    claimedAt: new Date().toISOString(),
+    amount: Number(targetUser.bonus || 0)
+  };
   if (delta !== 0) {
     addHistory(targetUser, {
       type: 'admin_add',
@@ -2004,7 +2030,7 @@ app.post('/api/studio/balance', requireStudioPin, (req, res) => {
       note: 'Studio bonus adjustment'
     });
   }
-  saveStore();
+  await saveStore();
   emitWalletToUser(targetId);
 
   tgApi('sendMessage', {
@@ -2019,7 +2045,7 @@ app.post('/api/studio/balance', requireStudioPin, (req, res) => {
   res.json({ ok: true, user: buildUserSummary(targetUser) });
 });
 
-app.post('/api/studio/player-status', requireStudioPin, (req, res) => {
+app.post('/api/studio/player-status', requireStudioPin, async (req, res) => {
   const targetId = String(req.body?.userId || '').trim();
   const status = String(req.body?.status || '').trim();
   if (!targetId || !['active', 'frozen', 'banned'].includes(status)) {
@@ -2027,7 +2053,7 @@ app.post('/api/studio/player-status', requireStudioPin, (req, res) => {
   }
   const targetUser = getOrCreateUser(targetId);
   targetUser.status = status;
-  saveStore();
+  await saveStore();
   res.json({ ok: true, user: buildUserSummary(targetUser) });
 });
 
@@ -2064,14 +2090,14 @@ app.post('/api/studio/game-control', requireStudioPin, (req, res) => {
   });
 });
 
-app.post('/api/studio/requests/:id/approve', requireStudioPin, (req, res) => {
-  const result = approveRequestById(req.params.id);
+app.post('/api/studio/requests/:id/approve', requireStudioPin, async (req, res) => {
+  const result = await approveRequestById(req.params.id);
   if (!result.ok) return res.status(400).json(result);
   res.json(result);
 });
 
-app.post('/api/studio/requests/:id/reject', requireStudioPin, (req, res) => {
-  const result = rejectRequestById(req.params.id);
+app.post('/api/studio/requests/:id/reject', requireStudioPin, async (req, res) => {
+  const result = await rejectRequestById(req.params.id);
   if (!result.ok) return res.status(400).json(result);
   res.json(result);
 });
@@ -2103,7 +2129,7 @@ io.on('connection', (socket) => {
     emitRoomStateToSocket(socket);
   });
 
-  socket.on('room:leave', () => {
+  socket.on('room:leave', async () => {
     const key = getSocketKey(socket);
     const user = getOrCreateUser(key, { firstName: socket.data.username || 'Player' });
     let changed = false;
@@ -2122,7 +2148,7 @@ io.on('connection', (socket) => {
     }
 
     if (refunded) {
-      saveStore();
+      await saveStore();
       emitWalletToUser(key, socket);
     }
 
@@ -2142,7 +2168,7 @@ io.on('connection', (socket) => {
     }
   });
 
-  socket.on('board:pick', (payload = {}) => {
+  socket.on('board:pick', async (payload = {}) => {
     const boardId = Number(payload.board);
     if (payload.user) {
       socket.data.userId = payload.user.id ? String(payload.user.id) : socket.data.userId || socket.id;
@@ -2192,7 +2218,7 @@ io.on('connection', (socket) => {
       username,
       paidInfo
     });
-    saveStore();
+    await saveStore();
 
     io.emit('board:taken', {
       board: boardId,
@@ -2212,7 +2238,7 @@ io.on('connection', (socket) => {
     emitWalletToUser(userId, socket);
   });
 
-  const releaseBoardHandler = (payload = {}) => {
+  const releaseBoardHandler = async (payload = {}) => {
     const boardId = Number(payload.board);
     if (gameState.phase !== 'LOBBY') return;
 
@@ -2222,7 +2248,7 @@ io.on('connection', (socket) => {
       const user = getOrCreateUser(uid, { firstName: entry.username });
       refundStake(user, entry.paidInfo);
       gameState.takenBoards.delete(boardId);
-      saveStore();
+      await saveStore();
 
       io.emit('board:released', {
         board: boardId,
@@ -2294,7 +2320,7 @@ io.on('connection', (socket) => {
     }
   });
 
-  socket.on('wallet:deposit_req', (payload = {}) => {
+  socket.on('wallet:deposit_req', async (payload = {}) => {
     const uInfo = payload.user || {};
     const userId = String(uInfo.id || payload.userId || getSocketKey(socket));
     const userName = uInfo.name || socket.data.username || 'Player';
@@ -2349,7 +2375,7 @@ io.on('connection', (socket) => {
       txNumber,
       reqId
     });
-    saveStore();
+    await saveStore();
     emitWalletToUser(userId, socket);
 
     socket.emit('wallet:req_submitted', {
@@ -2381,7 +2407,7 @@ io.on('connection', (socket) => {
     });
   });
 
-  socket.on('wallet:withdraw_req', (payload = {}) => {
+  socket.on('wallet:withdraw_req', async (payload = {}) => {
     const uInfo = payload.user || {};
     const userId = String(uInfo.id || payload.userId || getSocketKey(socket));
     const userName = uInfo.name || socket.data.username || 'Player';
@@ -2427,7 +2453,7 @@ io.on('connection', (socket) => {
       reqId,
       accountInfo
     });
-    saveStore();
+    await saveStore();
     emitWalletToUser(userId, socket);
 
     socket.emit('wallet:req_submitted', {
@@ -2459,7 +2485,7 @@ io.on('connection', (socket) => {
     });
   });
 
-  socket.on('disconnect', () => {
+  socket.on('disconnect', async () => {
     let changed = false;
     for (const [boardId, entry] of gameState.takenBoards.entries()) {
       if (entry.socketId === socket.id) {
@@ -2472,7 +2498,7 @@ io.on('connection', (socket) => {
       }
     }
     if (changed) {
-      saveStore();
+      await saveStore();
       if (gameState.phase === 'LOBBY') {
         io.emit('room:state', {
           phase: 'lobby',
