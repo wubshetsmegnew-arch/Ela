@@ -395,21 +395,20 @@ function mapServerHistory(h){
 }
 function applyWallet(w,opts){
   if(!w)return;
-  const fromRoomState=!!(opts&&opts.fromRoomState);
-  const hasExplicitBal=(w.main!=null||w.bonus!=null);
-  if(!hasExplicitBal&&!w.settings&&!Array.isArray(w.history))return;
-  if(fromRoomState&&!hasExplicitBal)return;
-  if(w.main!=null)S.wallet=Number(w.main)||0;
-  if(w.bonus!=null)S.bonus=Number(w.bonus)||0;
-  if(w.dep!=null)S.dep=Number(w.dep)||0;
-  if(w.withd!=null)S.withd=Number(w.withd)||0;
-  if(w.winsCount!=null)S.won=Number(w.winsCount)||0;
-  if(w.totalWon!=null)S.totalWon=Number(w.totalWon)||0;
+  const hasMain=w.main!=null&&Number.isFinite(Number(w.main));
+  const hasBonus=w.bonus!=null&&Number.isFinite(Number(w.bonus));
+  if(!hasMain&&!hasBonus&&!w.settings&&!Array.isArray(w.history))return;
+  if(hasMain)S.wallet=Number(Number(w.main).toFixed(2));
+  if(hasBonus)S.bonus=Number(Number(w.bonus).toFixed(2));
+  if(w.dep!=null&&Number.isFinite(Number(w.dep)))S.dep=Number(Number(w.dep).toFixed(2));
+  if(w.withd!=null&&Number.isFinite(Number(w.withd)))S.withd=Number(Number(w.withd).toFixed(2));
+  if(w.winsCount!=null&&Number.isFinite(Number(w.winsCount)))S.won=Number(w.winsCount);
+  if(w.totalWon!=null&&Number.isFinite(Number(w.totalWon)))S.totalWon=Number(Number(w.totalWon).toFixed(2));
   if(w.bonusClaimed!=null)S.bonusClaimed=Boolean(w.bonusClaimed);
   if(w.settings)S.payCfg=Object.assign({},S.payCfg,w.settings);
   if(Array.isArray(w.history)){
     const mapped=w.history.map(mapServerHistory).filter(Boolean);
-    if(mapped.length)S.tx=mapped;
+    S.tx=mapped;
     const winHist=w.history.filter(h=>h.type==='win').map(h=>({
       gid:h.gameCode||'WIN',
       ts:h.time?new Date(h.time).getTime():Date.now(),
@@ -420,7 +419,7 @@ function applyWallet(w,opts){
       wb:h.board?[+h.board]:[],
       wc:1
     }));
-    if(winHist.length&&!S.hist.length)S.hist=winHist;
+    S.hist=winHist;
   }
   LAST_WALLET_TS=Date.now();
 }
