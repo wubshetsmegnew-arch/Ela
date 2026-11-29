@@ -136,7 +136,7 @@ function evalWin(){if(S.phase!=='play')return;const cs=new Set(S.called),hits=[]
  for(const k in S.booked){const id=+k,mine=S.mine.includes(id);if(!mine&&S.called.length<MINCALLS)continue;const set=mine?S.marks[id]:cs,c=card(id),p=winLine(c,set,cs);if(p&&p.c.every(([x,y])=>c[x][y]===0||(S.called.includes(c[x][y])&&set.has(c[x][y]))))hits.push({id,ln:p.c,pt:p.t,mine})}
  if(hits.length){const h=hits.find(x=>x.mine)||hits[Math.floor(Math.random()*hits.length)],name=h.mine?ME.name+' (You)':S.booked[h.id],prize=Math.floor(S.pool/hits.length),mh=hits.filter(x=>x.mine);S.phase='win';S.t=8;S.holdUntil=Date.now()+8000;S.win={...h,name,prize,called:[...S.called],wc:hits.length,pool:S.pool,co:hits.map(x=>({id:x.id,name:x.mine?'You':S.booked[x.id]}))};if(mh.length){S.wallet=Number((S.wallet+prize*mh.length).toFixed(2));S.won++;S.totalWon=Number((S.totalWon+prize*mh.length).toFixed(2));addTx('Game prize ('+S.gcode+')',prize*mh.length)}if(S.mine.length)S.hist.unshift({gid:S.gcode,ts:Date.now(),stake:S.stake,prize,win:mh.length>0,my:[...S.mine],wb:hits.map(x=>x.id),wc:hits.length})}}
 function newRound(){S.round++;S.phase='lobby';S.t=30;S.booked={};S.paid={};S.mine=[];S.marks={};S.called=[];S.win=null;S.left=false;S.lowNeed=0}
-function tick(){if(LIVE){if(S.holdUntil){const r=Math.max(0,Math.ceil((S.holdUntil-Date.now())/1000));if(r!==S.t){S.t=r;render(1)}if(Date.now()>=S.holdUntil)endHold()}return}S.h=(S.h||0)+1;const sec=S.h%2===0;
+function tick(){if(LIVE||(socket&&socket.connected)){if(S.holdUntil){const r=Math.max(0,Math.ceil((S.holdUntil-Date.now())/1000));if(r!==S.t){S.t=r;render(1)}if(Date.now()>=S.holdUntil)endHold()}return}S.h=(S.h||0)+1;const sec=S.h%2===0;
  if(S.phase==='lobby'){if(!sec)return;S.t--;botBook(1+Math.floor(Math.random()*4));if(S.t<=0)start()}
  else if(S.phase==='play'){S.tick++;if(!(S.tick>=6&&(S.tick-6)%5===0))return;call()}
  else{const now=Date.now();if(!S.holdUntil)S.holdUntil=now+S.t*1000;if(now>=S.holdUntil){S.holdUntil=0;newRound()}else{const r=Math.ceil((S.holdUntil-now)/1000);if(r===S.t)return;S.t=r}}
@@ -324,9 +324,9 @@ document.addEventListener('click',e=>{
  else if(a==='leave'&&LIVE){liveLeave()}
  else if(a==='leave'){if(S.phase==='lobby'){S.mine.forEach(id=>{refund(id);delete S.booked[id]});S.mine=[];S.room=null;S.lowNeed=0}else if(S.left)S.room=null;else S.left=true}
  else if(a==='watch')S.left=false;
- else if(a==='auto'){S.auto=!S.auto;if(LIVE)emit(EV.auto,{room:roomKey(),auto:S.auto});if(S.auto&&S.phase==='play')S.mine.forEach(id=>S.called.forEach(n=>S.marks[id].add(n)));if(S.auto&&S.phase==='play'){if(LIVE)S.mine.forEach(liveBingo);else evalWin()}}
+ else if(a==='auto'){S.auto=!S.auto;if(LIVE)emit(EV.auto,{room:roomKey(),auto:S.auto,user:ME});if(S.auto&&S.phase==='play')S.mine.forEach(id=>S.called.forEach(n=>S.marks[id].add(n)));if(S.auto&&S.phase==='play'){if(LIVE)S.mine.forEach(liveBingo);else evalWin()}}
  else if(a==='sound')S.sound=!S.sound;
- else if(a==='cell'&&!S.auto&&S.phase==='play'&&S.called.includes(+el.dataset.n)&&S.marks[i]){S.marks[i].add(+el.dataset.n);if(LIVE){emit(EV.mark,{room:roomKey(),board:i,n:+el.dataset.n});liveBingo(i)}else evalWin()}
+ else if(a==='cell'&&!S.auto&&S.phase==='play'&&S.called.includes(+el.dataset.n)&&S.marks[i]){S.marks[i].add(+el.dataset.n);if(LIVE){emit(EV.mark,{room:roomKey(),board:i,n:+el.dataset.n,user:ME});liveBingo(i)}else evalWin()}
  else if(a==='tab'){S.tab=el.dataset.t;if(LIVE)fetchLiveWallet()}
  else if(a==='wtab')S.wtab=el.dataset.t;
  else if(a==='eye')S.hide=!S.hide;
@@ -475,12 +475,13 @@ function showWin(d,local){
     w.push({...x,board:b,line:ln||[],pattern:pt})});
   if(!w.length)return;
   const mh=w.filter(isMine),h=mh[0]||w[0],pool=d.pool!=null?d.pool:S.pool,prize=(d.prize!=null&&isFinite(+d.prize))?+d.prize:Math.floor(pool/w.length);
+  const holdSec=(d.t&&isFinite(+d.t))?+d.t:8;
   const win={id:h.board,name:mh.length?ME.name+' (You)':h.name,ln:h.line,pt:h.pattern,mine:mh.length>0,called,wc:w.length,pool,prize,local:!!local,counted:holding?S.win.counted:0,co:w.map(x=>({id:x.board,name:isMine(x)?'You':x.name}))};
   const ent=S.hist.find(x=>x.gid===S.gcode);
   if(holding){S.win=win;if(ent){ent.prize=prize;ent.win=mh.length>0;ent.wb=w.map(x=>x.board);ent.wc=w.length}}
-  else{S.phase='win';S.t=8;S.holdUntil=Date.now()+8000;S.queued=null;S.called=called;S.win=win;
+  else{S.phase='win';S.t=holdSec;S.holdUntil=Date.now()+holdSec*1000;S.queued=null;S.called=called;S.win=win;
     const my=S.played!=null?S.played:S.mine;if(my.length&&!ent)S.hist.unshift({gid:S.gcode,ts:Date.now(),stake:S.stake,prize,win:mh.length>0,my:[...my],wb:w.map(x=>x.board),wc:w.length})}
-  if(mh.length&&!win.counted){S.won++;S.totalWon=Number((S.totalWon+prize*mh.length).toFixed(2));win.counted=1;addTx('Game win ('+(S.gcode||'')+')',prize*mh.length)}
+  if(mh.length&&!win.counted&&!LIVE){S.won++;S.totalWon=Number((S.totalWon+prize*mh.length).toFixed(2));win.counted=1;addTx('Game win ('+(S.gcode||'')+')',prize*mh.length)}
   if(d.wallet&&(!d.wallet.userId||String(d.wallet.userId)===String(ME.id)))applyWallet(d.wallet);
   render(1)
 }
@@ -506,8 +507,8 @@ function liveInit(){
   socket.on('wallet:req_error',d=>{if(d&&d.message)showBanner('⚠ '+d.message)});
   socket.on(EV.card,d=>{if(d&&d.rows)setCards({[d.board]:d.rows});render()});
   socket.on(EV.start,d=>{const hold=S.holdUntil&&Date.now()<S.holdUntil;if(S.phase==='play'&&d.gcode&&d.gcode===S.gcode)return;if(!hold){S.claimed={};S.marks={};if(S.phase==='play')S.phase='lobby'}applyState({...d,phase:'play',called:[]});if(!hold){S.played=[...S.mine];S.left=false}render(1)});
-  socket.on(EV.call,d=>{if(S.holdUntil&&Date.now()<S.holdUntil)return;S.called=d.called||[...S.called,d.n];if(S.auto)S.mine.forEach(id=>S.marks[id]&&S.marks[id].add(d.n));beep();S.mine.forEach(liveBingo);render(1)});
-  socket.on(EV.win,d=>showWin(d,false));
+  socket.on(EV.call,d=>{if(S.phase==='win'||(S.holdUntil&&Date.now()<S.holdUntil))return;S.called=d.called||[...S.called,d.n];if(S.auto)S.mine.forEach(id=>S.marks[id]&&S.marks[id].add(d.n));beep();S.mine.forEach(liveBingo);render(1)});
+  socket.on(EV.win,d=>{if(d&&d.t)S.holdUntil=Date.now()+Number(d.t)*1000;showWin(d,false)});
 }
 liveInit();
 /* ================= END LIVE LAYER ================= */
