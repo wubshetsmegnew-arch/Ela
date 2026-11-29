@@ -386,7 +386,9 @@ let gameState = {
   calledNumbers: [],
   availableNumbers: [],
   winners: [],
-  prizePool: 0
+  prizePool: 0,
+  playerAuto: {},
+  playerMarks: {}
 };
 
 let lobbyTimer = null;
@@ -418,15 +420,28 @@ function getBookedMap() {
   return booked;
 }
 
+function getCardsMap() {
+  const cards = {};
+  for (const [boardId, info] of gameState.takenBoards.entries()) {
+    if (info && info.board && Array.isArray(info.board.grid)) {
+      cards[boardId] = info.board.grid;
+    }
+  }
+  return cards;
+}
+
 function calculatePrizePool() {
   const totalPot = gameState.takenBoards.size * gameState.stake;
   return Number((totalPot * (1 - HOUSE_COMMISSION)).toFixed(2));
 }
 
-function getWinningCells(grid, calledSet) {
+function getWinningCells(grid, calledSet, markedSet = null) {
   const isMarked = (r, c) => {
     const val = grid[r][c];
-    return val === 'FREE' || calledSet.has(val);
+    if (val === 'FREE' || val === 0) return true;
+    if (!calledSet.has(val)) return false;
+    if (markedSet && markedSet.size > 0) return markedSet.has(val);
+    return true;
   };
 
   for (let r = 0; r < 5; r++) {
@@ -475,7 +490,9 @@ function emitRoomStateToSocket(socket) {
   const key = getSocketKey(socket);
   const mine = [];
   for (const [boardId, info] of gameState.takenBoards.entries()) {
-    if (info.socketId === socket.id) mine.push(boardId);
+    if (info.socketId === socket.id || String(info.userId) === String(key)) {
+      mine.push(boardId);
+    }
   }
   getWallet(key);
 
@@ -486,13 +503,74 @@ function emitRoomStateToSocket(socket) {
     rn: gameState.roundNumber,
     booked: getBookedMap(),
     mine,
+    cards: getCardsMap(),
     called: gameState.calledNumbers,
     gid: gameState.gameId,
     gcode: gameState.gameCode,
     pool: calculatePrizePool(),
-    players: new Set([...gameState.takenBoards.values()].map((b) => b.socketId)).size
+    players: new Set([...gameState.takenBoards.values()].map((b) => b.userId || b.socketId)).size
   });
   emitWalletToUser(key, socket);
+}
+
+function finalizeWinners(foundWinners) {
+  if (gameState.phase !== 'PLAYING' || !Array.isArray(foundWinners) || foundWinners.length === 0) {
+    return;
+  }
+
+  clearInterval(drawTimer);
+  drawTimer = null;
+  clearTimeout(nextRoundTimer);
+  gameState.phase = 'FINISHED';
+
+  const totalPrize = calculatePrizePool();
+  const splitAmount = Number((totalPrize / foundWinners.length).toFixed(2));
+  const winSeconds = 8;
+  gameState.countdown = winSeconds;
+
+  const winnersPayload = foundWinners.map((w) => ({
+    board: w.board,
+    grid: w.grid,
+    rows: w.grid,
+    name: w.name,
+    userId: w.userId,
+    pattern: w.pattern,
+    line: w.line,
+    prize: splitAmount
+  }));
+  gameState.winners = winnersPayload;
+
+  for (const w of foundWinners) {
+    const wKey = String(w.userId || w.socketId);
+    const user = getOrCreateUser(wKey, { firstName: w.name });
+    user.main = Number(((user.main || 0) + splitAmount).toFixed(2));
+    user.winsCount = Number(user.winsCount || 0) + 1;
+    user.totalWon = Number(((user.totalWon || 0) + splitAmount).toFixed(2));
+    addHistory(user, {
+      type: 'win',
+      amount: splitAmount,
+      gameCode: gameState.gameCode,
+      board: w.board,
+      pattern: w.pattern
+    });
+    emitWalletToUser(wKey);
+  }
+  saveStore();
+
+  io.emit('game:win', {
+    gid: gameState.gameId,
+    gcode: gameState.gameCode,
+    winners: winnersPayload,
+    cards: getCardsMap(),
+    prize: splitAmount,
+    pool: totalPrize,
+    called: [...gameState.calledNumbers],
+    t: winSeconds
+  });
+
+  nextRoundTimer = setTimeout(() => {
+    startLobby();
+  }, winSeconds * 1000);
 }
 
 function evaluateWinners() {
@@ -501,7 +579,12 @@ function evaluateWinners() {
   const foundWinners = [];
 
   for (const [boardId, player] of gameState.takenBoards.entries()) {
-    const winInfo = getWinningCells(player.board.grid, calledSet);
+    const uid = String(player.userId || player.socketId);
+    const isAuto = gameState.playerAuto[uid] !== false;
+    if (!isAuto) continue;
+
+    const mSet = (gameState.playerMarks[uid] && gameState.playerMarks[uid][boardId]) || calledSet;
+    const winInfo = getWinningCells(player.board.grid, calledSet, mSet);
     if (winInfo) {
       foundWinners.push({
         socketId: player.socketId,
@@ -516,55 +599,7 @@ function evaluateWinners() {
   }
 
   if (foundWinners.length > 0) {
-    clearInterval(drawTimer);
-    drawTimer = null;
-    clearTimeout(nextRoundTimer);
-    gameState.phase = 'FINISHED';
-
-    const totalPrize = calculatePrizePool();
-    const splitAmount = Number((totalPrize / foundWinners.length).toFixed(2));
-    const winSeconds = 8;
-
-    const winnersPayload = foundWinners.map((w) => ({
-      board: w.board,
-      grid: w.grid,
-      name: w.name,
-      userId: w.userId,
-      pattern: w.pattern,
-      line: w.line,
-      prize: splitAmount
-    }));
-
-    for (const w of foundWinners) {
-      const wKey = String(w.userId || w.socketId);
-      const user = getOrCreateUser(wKey, { firstName: w.name });
-      user.main = Number(((user.main || 0) + splitAmount).toFixed(2));
-      user.winsCount = Number(user.winsCount || 0) + 1;
-      user.totalWon = Number(((user.totalWon || 0) + splitAmount).toFixed(2));
-      addHistory(user, {
-        type: 'win',
-        amount: splitAmount,
-        gameCode: gameState.gameCode,
-        board: w.board,
-        pattern: w.pattern
-      });
-      emitWalletToUser(wKey);
-    }
-    saveStore();
-
-    io.emit('game:win', {
-      gid: gameState.gameId,
-      gcode: gameState.gameCode,
-      winners: winnersPayload,
-      prize: splitAmount,
-      pool: totalPrize,
-      called: gameState.calledNumbers,
-      t: winSeconds
-    });
-
-    nextRoundTimer = setTimeout(() => {
-      startLobby();
-    }, winSeconds * 1000);
+    finalizeWinners(foundWinners);
   }
 }
 
@@ -579,13 +614,24 @@ function startDrawing() {
   gameState.phase = 'PLAYING';
   gameState.winners = [];
   gameState.prizePool = calculatePrizePool();
+  gameState.playerMarks = {};
   resetPool();
+
+  for (const [boardId, info] of gameState.takenBoards.entries()) {
+    const uid = String(info.userId || info.socketId);
+    if (gameState.playerAuto[uid] === undefined) {
+      gameState.playerAuto[uid] = true;
+    }
+    if (!gameState.playerMarks[uid]) gameState.playerMarks[uid] = {};
+    gameState.playerMarks[uid][boardId] = new Set([0]);
+  }
 
   io.emit('game:start', {
     gid: gameState.gameId,
     gcode: gameState.gameCode,
     pool: gameState.prizePool,
-    players: new Set([...gameState.takenBoards.values()].map((b) => b.socketId)).size
+    cards: getCardsMap(),
+    players: new Set([...gameState.takenBoards.values()].map((b) => b.userId || b.socketId)).size
   });
 
   drawTimer = setInterval(() => {
@@ -605,7 +651,7 @@ function startDrawing() {
         winners: [],
         prize: 0,
         pool: gameState.prizePool,
-        called: gameState.calledNumbers,
+        called: [...gameState.calledNumbers],
         t: 6,
         message: 'All 75 numbers called with no winner.'
       });
@@ -616,9 +662,19 @@ function startDrawing() {
     const nextNumber = gameState.availableNumbers.shift();
     gameState.calledNumbers.push(nextNumber);
 
+    for (const [uid, boardMap] of Object.entries(gameState.playerMarks)) {
+      if (gameState.playerAuto[uid] !== false) {
+        for (const mSet of Object.values(boardMap)) {
+          mSet.add(nextNumber);
+        }
+      }
+    }
+
     io.emit('game:call', {
       n: nextNumber,
-      called: gameState.calledNumbers
+      called: [...gameState.calledNumbers],
+      gid: gameState.gameId,
+      gcode: gameState.gameCode
     });
 
     evaluateWinners();
@@ -643,6 +699,7 @@ function startLobby() {
   gameState.availableNumbers = [];
   gameState.winners = [];
   gameState.prizePool = 0;
+  gameState.playerMarks = {};
 
   for (const [, sock] of io.sockets.sockets) {
     emitRoomStateToSocket(sock);
@@ -660,7 +717,7 @@ function startLobby() {
       gid: gameState.gameId,
       gcode: gameState.gameCode,
       pool: calculatePrizePool(),
-      players: new Set([...gameState.takenBoards.values()].map((b) => b.socketId)).size
+      players: new Set([...gameState.takenBoards.values()].map((b) => b.userId || b.socketId)).size
     });
 
     if (gameState.countdown <= 0) {
@@ -2106,7 +2163,7 @@ io.on('connection', (socket) => {
     }
 
     const myBoardsCount = [...gameState.takenBoards.values()].filter(
-      (b) => b.socketId === socket.id
+      (b) => b.socketId === socket.id || String(b.userId) === String(userId)
     ).length;
 
     if (myBoardsCount >= 2) {
@@ -2126,9 +2183,10 @@ io.on('connection', (socket) => {
       return;
     }
 
+    const boardObj = boardTemplates.get(boardId);
     gameState.takenBoards.set(boardId, {
       boardId,
-      board: boardTemplates.get(boardId),
+      board: boardObj,
       socketId: socket.id,
       userId,
       username,
@@ -2145,7 +2203,11 @@ io.on('connection', (socket) => {
 
     socket.emit('board:picked', {
       board: boardId,
-      grid: boardTemplates.get(boardId)
+      grid: boardObj
+    });
+    socket.emit('board:card', {
+      board: boardId,
+      rows: boardObj.grid
     });
     emitWalletToUser(userId, socket);
   });
@@ -2172,6 +2234,65 @@ io.on('connection', (socket) => {
 
   socket.on('board:release', releaseBoardHandler);
   socket.on('board:unpick', releaseBoardHandler);
+
+  socket.on('game:auto', (payload = {}) => {
+    const uid = String((payload.user && payload.user.id) || getSocketKey(socket));
+    const isAuto = Boolean(payload.auto);
+    gameState.playerAuto[uid] = isAuto;
+
+    if (isAuto && gameState.phase === 'PLAYING') {
+      if (!gameState.playerMarks[uid]) gameState.playerMarks[uid] = {};
+      for (const [boardId, info] of gameState.takenBoards.entries()) {
+        if (String(info.userId || info.socketId) === uid) {
+          if (!gameState.playerMarks[uid][boardId]) {
+            gameState.playerMarks[uid][boardId] = new Set([0]);
+          }
+          gameState.calledNumbers.forEach((n) => gameState.playerMarks[uid][boardId].add(n));
+        }
+      }
+      evaluateWinners();
+    }
+  });
+
+  socket.on('game:mark', (payload = {}) => {
+    if (gameState.phase !== 'PLAYING') return;
+    const uid = String((payload.user && payload.user.id) || getSocketKey(socket));
+    const boardId = Number(payload.board);
+    const num = Number(payload.n);
+    const info = gameState.takenBoards.get(boardId);
+    if (!info || String(info.userId || info.socketId) !== uid) return;
+    if (!gameState.calledNumbers.includes(num)) return;
+
+    if (!gameState.playerMarks[uid]) gameState.playerMarks[uid] = {};
+    if (!gameState.playerMarks[uid][boardId]) gameState.playerMarks[uid][boardId] = new Set([0]);
+    gameState.playerMarks[uid][boardId].add(num);
+  });
+
+  socket.on('game:claim', (payload = {}) => {
+    if (gameState.phase !== 'PLAYING') return;
+    const uid = String((payload.user && payload.user.id) || getSocketKey(socket));
+    const boardId = Number(payload.board);
+    const info = gameState.takenBoards.get(boardId);
+    if (!info || String(info.userId || info.socketId) !== uid) return;
+
+    const calledSet = new Set(gameState.calledNumbers);
+    const mSet = (gameState.playerMarks[uid] && gameState.playerMarks[uid][boardId]) || calledSet;
+    const winInfo = getWinningCells(info.board.grid, calledSet, mSet);
+
+    if (winInfo) {
+      finalizeWinners([
+        {
+          socketId: info.socketId,
+          userId: info.userId,
+          name: info.username,
+          board: boardId,
+          grid: info.board.grid,
+          pattern: winInfo.pattern,
+          line: winInfo.line
+        }
+      ]);
+    }
+  });
 
   socket.on('wallet:deposit_req', (payload = {}) => {
     const uInfo = payload.user || {};
