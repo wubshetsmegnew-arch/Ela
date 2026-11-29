@@ -93,7 +93,7 @@ button{font:inherit;color:inherit;border:0;cursor:pointer}
 window.addEventListener('error',function(ev){
   var el=document.getElementById('app');
   if(el&&!el.innerHTML.trim()){
-    el.innerHTML='<div style="padding:20px;color:#FCA5A5;font-family:sans-serif"><b>Error:</b> '+(ev.message||'Unknown script error')+'</div>';
+    el.innerHTML='<div style="padding:20px;color:#FCA5A5;font-family:sans-serif"><b>Error:</b> '+(ev.message||'Unknown script error')+' (line '+(ev.lineno||'?')+')</div>';
   }
 });
 </script>
