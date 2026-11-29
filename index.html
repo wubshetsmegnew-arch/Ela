@@ -89,6 +89,15 @@
     .msg-ok{margin-top:8px;padding:8px 10px;border-radius:8px;background:#093322;border:1px solid var(--gr);color:var(--gr);font-size:12px;line-height:1.4}
     .pay-info{background:var(--sl);border:1px solid var(--sl2);border-radius:10px;padding:8px 10px;margin-bottom:8px;font-size:12px;line-height:1.5;color:#CBD5E1}
     .toast-msg{position:fixed;left:50%;bottom:74px;transform:translateX(-50%);background:#0E9F63;color:#fff;padding:9px 14px;border-radius:10px;font-size:13px;font-weight:800;z-index:30;box-shadow:0 6px 20px rgba(0,0,0,0.65);max-width:90vw;text-align:center}
+    .adm-box{text-align:left;max-width:420px}
+    .adm-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:8px;margin:10px 0}
+    .adm-card{background:var(--sl);border:1px solid var(--sl2);border-radius:12px;padding:10px}
+    .adm-card small{display:block;color:var(--mu);font-size:11px}
+    .adm-card b{display:block;font-size:18px;margin-top:2px}
+    .adm-list{background:var(--sl);border:1px solid var(--sl2);border-radius:12px;padding:8px 10px;max-height:160px;overflow-y:auto;margin-top:6px}
+    .adm-u{display:flex;justify-content:space-between;align-items:center;padding:6px 0;border-bottom:1px solid var(--sl2);font-size:12px}
+    .adm-u:last-child{border-bottom:0}
+    .dot-on{color:var(--gr);font-weight:800}
     @media(prefers-reduced-motion:reduce){.modal h1,.rf .ic.spin{animation:none}}
   </style>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/socket.io/4.7.5/socket.io.min.js"></script>
@@ -196,6 +205,14 @@
         payBox: null,
         banner: '',
         help: false,
+        adminOpen: false,
+        adminStats: {
+          registeredUsers: 0,
+          onlineUsers: [],
+          totalMoney: 0,
+          totalMain: 0,
+          totalBonus: 0
+        },
         payCfg: { telebirr: '09XXXXXXXX', cbe: '1000XXXXXXXXX', minDeposit: 20, minWithdraw: 50 },
         botUrl: 'https://t.me/ZinaBingoBot'
       };
@@ -395,6 +412,38 @@
         return ADMIN_IDS.includes(String(ME.id)) || q.get('admin') === '1' || sessionStorage.getItem('zina_adm_ok') === '1';
       }
 
+      function adminModal() {
+        const st = S.adminStats || {};
+        const onlineList = Array.isArray(st.onlineUsers) ? st.onlineUsers : [];
+        const totalMoney = Number(st.totalMoney != null ? st.totalMoney : (Number(st.totalMain || 0) + Number(st.totalBonus || 0) || tot()));
+        const regCount = Number(st.registeredUsers != null ? st.registeredUsers : Math.max(1, onlineList.length));
+        return (
+          '<div class="ov" data-a="closeadmin">' +
+          '<div class="modal adm-box" data-a="noop">' +
+          '<div class="ph"><h2 style="margin:0;font-size:19px">Admin Dashboard</h2><button type="button" class="btn" data-a="refresh_admin" style="padding:6px 10px;font-size:12px">⟳</button></div>' +
+          '<div class="adm-grid">' +
+          '<div class="adm-card"><small>Registered Users</small><b style="color:var(--ye)">' + regCount + '</b></div>' +
+          '<div class="adm-card"><small>Online Now</small><b class="dot-on">● ' + onlineList.length + '</b></div>' +
+          '<div class="adm-card" style="grid-column:span 2"><small>Total Money (All Balances)</small><b style="color:var(--gr)">' + fmt(totalMoney) + '</b></div>' +
+          '</div>' +
+          '<div style="font-size:12px;color:var(--mu);margin-top:6px">Online Users (' + onlineList.length + '):</div>' +
+          '<div class="adm-list">' +
+          (onlineList.length
+            ? onlineList.map((u) => {
+                const uname = typeof u === 'string' ? u : (u.name || u.username || u.id || 'User');
+                const uid = typeof u === 'object' && u.id ? ' (' + u.id + ')' : '';
+                return '<div class="adm-u"><span>' + uname + uid + '</span><span class="dot-on">● Online</span></div>';
+              }).join('')
+            : '<div style="color:var(--mu);font-size:12px">No online users listed yet.</div>') +
+          '</div>' +
+          '<div class="bar" style="margin-top:10px">' +
+          '<button type="button" class="btn" style="flex:1" data-a="open_studio">Open Studio</button>' +
+          '<button type="button" class="btn grn" data-a="closeadmin">Close</button>' +
+          '</div>' +
+          '</div></div>'
+        );
+      }
+
       function welcome() {
         const addStakeBtn = canSeeAdmin()
           ? '<button type="button" class="btn" data-a="addroom" style="width:100%">+ Add stake (Admin)</button>'
@@ -458,6 +507,7 @@
           '</div>' +
           (S.phase === 'win' && S.room && S.win ? modal() : '') +
           (S.help ? helpModal() : '') +
+          (S.adminOpen && canSeeAdmin() ? adminModal() : '') +
           toastEl;
         const n = document.querySelector('.main');
         if (n) n.scrollTop = sc;
@@ -521,6 +571,18 @@
         const i = +el.dataset.i;
 
         if (a === 'admin') {
+          if (!canSeeAdmin()) return;
+          S.adminOpen = true;
+          fetchAdminStats();
+          emit('admin:get_stats', { user: ME });
+        } else if (a === 'closeadmin') {
+          S.adminOpen = false;
+        } else if (a === 'refresh_admin') {
+          if (!canSeeAdmin()) return;
+          fetchAdminStats();
+          emit('admin:get_stats', { user: ME });
+          showBanner('Admin stats refreshed');
+        } else if (a === 'open_studio') {
           if (!canSeeAdmin()) return;
           location.href = '/studio?pin=1219';
           return;
@@ -637,6 +699,60 @@
       }
 
       const ME = resolveUserIdentity();
+
+      function applyAdminStats(d) {
+        if (!d) return;
+        const src = d.stats || d;
+        const onlineList = Array.isArray(src.onlineUsers)
+          ? src.onlineUsers
+          : Array.isArray(src.online)
+            ? src.online
+            : [{ id: ME.id, name: ME.name }];
+        const totalMain = Number(src.totalMain != null ? src.totalMain : 0);
+        const totalBonus = Number(src.totalBonus != null ? src.totalBonus : 0);
+        const totalMoney = Number(
+          src.totalMoney != null
+            ? src.totalMoney
+            : src.totalBalance != null
+              ? src.totalBalance
+              : totalMain + totalBonus
+        );
+        const registeredUsers = Number(
+          src.registeredUsers != null
+            ? src.registeredUsers
+            : src.totalUsers != null
+              ? src.totalUsers
+              : Math.max(1, onlineList.length)
+        );
+        S.adminStats = {
+          registeredUsers,
+          onlineUsers: onlineList,
+          totalMoney,
+          totalMain,
+          totalBonus
+        };
+      }
+
+      function fetchAdminStats() {
+        if (!canSeeAdmin() || !SERVER_URL) return;
+        fetch(SERVER_URL.replace(/\/$/, '') + '/api/admin/stats?t=' + Date.now(), { cache: 'no-store' })
+          .then((r) => (r.ok ? r.json() : null))
+          .then((data) => {
+            if (data && (data.ok || data.registeredUsers != null || data.onlineUsers != null || data.totalMoney != null)) {
+              applyAdminStats(data);
+              render(1);
+            }
+          })
+          .catch(() => {
+            if (!S.adminStats.onlineUsers || !S.adminStats.onlineUsers.length) {
+              applyAdminStats({
+                registeredUsers: 1,
+                onlineUsers: [{ id: ME.id, name: ME.name }],
+                totalMoney: tot()
+              });
+            }
+          });
+      }
 
       function syncTelegramUserIfReady() {
         const tu = TG && TG.initDataUnsafe && TG.initDataUnsafe.user;
@@ -863,7 +979,12 @@
         syncTelegramUserIfReady();
         setTimeout(syncTelegramUserIfReady, 400);
         fetchLiveWallet();
-        setInterval(() => { syncTelegramUserIfReady(); if (LIVE) fetchLiveWallet(); }, 6000);
+        if (canSeeAdmin()) fetchAdminStats();
+        setInterval(() => {
+          syncTelegramUserIfReady();
+          if (LIVE) fetchLiveWallet();
+          if (canSeeAdmin() && S.adminOpen) fetchAdminStats();
+        }, 6000);
         if (!window.io) return;
         socket = io(SERVER_URL, { transports: ['websocket', 'polling'], auth: { userId: ME.id, name: ME.name, initData: ME.initData } });
         socket.on('connect', () => {
@@ -871,10 +992,19 @@
           syncTelegramUserIfReady();
           emit('wallet:get', { user: ME });
           fetchLiveWallet();
+          if (canSeeAdmin()) {
+            fetchAdminStats();
+            emit('admin:get_stats', { user: ME });
+          }
           if (S.room) liveJoin(S.room);
           render(1);
         });
         socket.on('disconnect', () => { render(1); });
+        socket.on('admin:stats', (d) => {
+          if (!canSeeAdmin()) return;
+          applyAdminStats(d);
+          render(1);
+        });
         socket.on(EV.state, (d) => { applyState(d); render(); });
         socket.on(EV.taken, (d) => { S.booked[d.board] = d.username || d.name || 'Player'; render(); });
         socket.on(EV.freed, (d) => { if (!S.mine.includes(+d.board)) delete S.booked[d.board]; render(); });
