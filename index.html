@@ -108,7 +108,7 @@ const ADMIN_IDS=['7379955498'];
 function rng(a){return()=>{a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
 function genCard(id){const r=rng(id*7919+13),c=[];for(let k=0;k<5;k++){const p=[...Array(15)].map((_,i)=>k*15+i+1);for(let i=14;i>0;i--){const j=Math.floor(r()*(i+1));[p[i],p[j]]=[p[j],p[i]]}c.push(p.slice(0,5))}c[2][2]=0;return c}
 const LINES=[];for(let i=0;i<5;i++){LINES.push([...Array(5)].map((_,k)=>[k,i]));LINES.push([...Array(5)].map((_,k)=>[i,k]))}
-LINES.push([...Array(5)].map((_,k)=>[k,k]),[...Array(5)].map((_,k)=>[k,4-k]));
+LINES.push([...Array(5)].map((_,k)=>[k,k]),[...Array(5)].map((_,k)=>[k,4-k]);
 const CORNERS=[[0,0],[4,0],[0,4],[4,4]],MINCALLS=12;
 const PATS=[];for(let i=0;i<5;i++){PATS.push({t:'h',c:[0,1,2,3,4].map(k=>[k,i])});PATS.push({t:'v',c:[0,1,2,3,4].map(k=>[i,k])})}
 PATS.push({t:'d',c:[0,1,2,3,4].map(k=>[k,k])},{t:'d',c:[0,1,2,3,4].map(k=>[k,4-k])},{t:'c',c:CORNERS});
@@ -347,9 +347,70 @@ const EV={
 let LIVE=false,socket=null,LAST_WALLET_TS=0;
 const TG=window.Telegram&&window.Telegram.WebApp;
 try{if(TG){TG.ready();TG.expand();TG.setHeaderColor&&TG.setHeaderColor('#090D16');TG.setBackgroundColor&&TG.setBackgroundColor('#090D16')}}catch(e){}
-function guestId(){try{let g=localStorage.getItem('bingo_guest');if(!g){g='guest-'+Math.random().toString(36).slice(2,8);localStorage.setItem('bingo_guest',g)}return g}catch(e){return 'guest-'+Math.random().toString(36).slice(2,8)}}
-const tu=TG&&TG.initDataUnsafe&&TG.initDataUnsafe.user;
-const ME={id:tu?String(tu.id):guestId(),name:tu?[tu.first_name,tu.last_name].filter(Boolean).join(' '):'Guest',initData:TG?TG.initData:''};
+
+function resolveUserIdentity(){
+  const q=new URLSearchParams(location.search);
+  const qUid=(q.get('uid')||q.get('userId')||'').trim();
+  const tu=TG&&TG.initDataUnsafe&&TG.initDataUnsafe.user;
+
+  let savedId='';
+  let savedName='';
+  try{
+    savedId=localStorage.getItem('zina_user_id')||'';
+    savedName=localStorage.getItem('zina_user_name')||'';
+  }catch(e){}
+
+  if(tu&&tu.id){
+    const id=String(tu.id);
+    const name=[tu.first_name,tu.last_name].filter(Boolean).join(' ')||'Player';
+    try{
+      localStorage.setItem('zina_user_id',id);
+      localStorage.setItem('zina_user_name',name);
+    }catch(e){}
+    return{id,name,initData:TG.initData||''};
+  }
+
+  if(qUid){
+    const name=savedName||'Player';
+    try{localStorage.setItem('zina_user_id',qUid)}catch(e){}
+    return{id:qUid,name,initData:TG&&TG.initData?TG.initData:''};
+  }
+
+  if(savedId){
+    return{id:savedId,name:savedName||'Player',initData:TG&&TG.initData?TG.initData:''};
+  }
+
+  const fallbackId='guest-'+Math.random().toString(36).slice(2,8);
+  try{
+    localStorage.setItem('zina_user_id',fallbackId);
+    localStorage.setItem('zina_user_name','Guest');
+  }catch(e){}
+  return{id:fallbackId,name:'Guest',initData:TG&&TG.initData?TG.initData:''};
+}
+
+const ME=resolveUserIdentity();
+
+function syncTelegramUserIfReady(){
+  const tu=TG&&TG.initDataUnsafe&&TG.initDataUnsafe.user;
+  if(!tu||!tu.id)return;
+  const realId=String(tu.id);
+  const realName=[tu.first_name,tu.last_name].filter(Boolean).join(' ')||'Player';
+  const changed=ME.id!==realId||ME.name!==realName;
+  ME.id=realId;
+  ME.name=realName;
+  ME.initData=TG.initData||ME.initData;
+  try{
+    localStorage.setItem('zina_user_id',realId);
+    localStorage.setItem('zina_user_name',realName);
+  }catch(e){}
+  if(changed){
+    fetchLiveWallet();
+    emit('wallet:get',{user:ME});
+    if(S.room)liveJoin(S.room);
+    render(1);
+  }
+}
+
 const roomKey=()=>S.room?S.room.s+'-'+S.room.n:null;
 const emit=(ev,d)=>{try{if(socket&&socket.connected)socket.emit(ev,d)}catch(e){}};
 const isMine=x=>S.mine.includes(+x.board)||(x.userId!=null&&String(x.userId)===ME.id);
@@ -395,6 +456,7 @@ function mapServerHistory(h){
 }
 function applyWallet(w,opts){
   if(!w)return;
+  if(w.userId&&String(w.userId)!==String(ME.id))return;
   const hasMain=w.main!=null&&Number.isFinite(Number(w.main));
   const hasBonus=w.bonus!=null&&Number.isFinite(Number(w.bonus));
   if(!hasMain&&!hasBonus&&!w.settings&&!Array.isArray(w.history))return;
@@ -441,14 +503,14 @@ function endHold(){S.holdUntil=0;const q=S.queued;S.queued=null;if(q){applyState
 function applyState(d){
   const prev=S.phase;d=Object.assign({},d);
   if(S.holdUntil&&Date.now()<S.holdUntil){
-    if(d.wallet&&(!d.wallet.userId||String(d.wallet.userId)===String(ME.id)))applyWallet(d.wallet,{fromRoomState:true});
+    if(d.wallet)applyWallet(d.wallet,{fromRoomState:true});
     if(d.cards)setCards(d.cards);
     if(d.phase!=='win')S.queued=Object.assign(S.queued||{},d);
     return;
   }
   if(d.phase==='win')delete d.phase;
   if(prev==='play'&&d.phase&&d.phase!=='play'&&S.called.length<75){
-    if(d.wallet&&(!d.wallet.userId||String(d.wallet.userId)===String(ME.id)))applyWallet(d.wallet,{fromRoomState:true});
+    if(d.wallet)applyWallet(d.wallet,{fromRoomState:true});
     if(d.cards)setCards(d.cards);return;
   }
   if(prev==='play')delete d.t;
@@ -456,7 +518,7 @@ function applyState(d){
   if(d.booked)S.booked=d.booked;if(d.mine)S.mine=d.mine.map(Number);if(d.paid)S.paid=d.paid;
   if(d.called&&!(prev==='play'&&d.called.length<S.called.length))S.called=d.called;if(d.gid!=null)S.gid=d.gid;if(d.gcode!==undefined||d.gid!=null)S.gcode=d.gcode||'';
   if(d.pool!=null)S.pool=d.pool;if(d.players!=null)S.players=d.players;
-  if(d.wallet&&(!d.wallet.userId||String(d.wallet.userId)===String(ME.id)))applyWallet(d.wallet,{fromRoomState:true});
+  if(d.wallet)applyWallet(d.wallet,{fromRoomState:true});
   if(d.cards)setCards(d.cards);
   S.mine.forEach(id=>{if(S.paid[id]==null)S.paid[id]=1});
   if(S.phase==='lobby'){S.marks={};S.win=null;S.left=false;S.called=[];S.claimed={};if(prev!=='lobby'){S.played=null;S.holdUntil=0;if(d.mine===undefined){S.mine=[];S.paid={}}}}else if(S.phase==='play')initMarks()
@@ -481,15 +543,17 @@ function showWin(d,local){
   else{S.phase='win';S.t=holdSec;S.holdUntil=Date.now()+holdSec*1000;S.queued=null;S.called=called;S.win=win;
     const my=S.played!=null?S.played:S.mine;if(my.length&&!ent)S.hist.unshift({gid:S.gcode,ts:Date.now(),stake:S.stake,prize,win:mh.length>0,my:[...my],wb:w.map(x=>x.board),wc:w.length})}
   if(mh.length&&!win.counted&&!LIVE){S.won++;S.totalWon=Number((S.totalWon+prize*mh.length).toFixed(2));win.counted=1;addTx('Game win ('+(S.gcode||'')+')',prize*mh.length)}
-  if(d.wallet&&(!d.wallet.userId||String(d.wallet.userId)===String(ME.id)))applyWallet(d.wallet);
+  if(d.wallet)applyWallet(d.wallet);
   render(1)
 }
 function liveInit(){
+  syncTelegramUserIfReady();
+  setTimeout(syncTelegramUserIfReady,400);
   fetchLiveWallet();
-  setInterval(()=>{if(LIVE)fetchLiveWallet()},6000);
+  setInterval(()=>{syncTelegramUserIfReady();if(LIVE)fetchLiveWallet()},6000);
   if(!window.io||SERVER_URL.includes('PASTE'))return;
   socket=io(SERVER_URL,{transports:['websocket','polling'],auth:{userId:ME.id,name:ME.name,initData:ME.initData}});
-  socket.on('connect',()=>{LIVE=true;emit('wallet:get',{user:ME});fetchLiveWallet();const keep=S.wasConnected&&(S.phase==='play'||(S.holdUntil&&Date.now()<S.holdUntil));
+  socket.on('connect',()=>{LIVE=true;syncTelegramUserIfReady();emit('wallet:get',{user:ME});fetchLiveWallet();const keep=S.wasConnected&&(S.phase==='play'||(S.holdUntil&&Date.now()<S.holdUntil));
     if(!keep){S.holdUntil=0;S.queued=null;S.played=null;S.mine=[];S.booked={};S.paid={};S.marks={};S.called=[];S.phase='lobby';S.win=null;S.claimed={}}
     if(!S.wasConnected){S.wasConnected=1}
     if(S.room)liveJoin(S.room);render(1)});
