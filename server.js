@@ -63,6 +63,87 @@ let store = {
   claimedBonusUsers: {}
 };
 
+// Online users map: userId -> { id, name, username, socketCount, lastSeen }
+const onlineUsersMap = new Map();
+
+function markUserOnline(userId, info = {}, socketId = null) {
+  if (!userId) return;
+  const uid = String(userId).trim();
+  if (!uid || uid.startsWith('guest-')) return;
+  const existingUser = store.users[uid];
+  const prev = onlineUsersMap.get(uid) || { sockets: new Set() };
+  if (socketId) prev.sockets.add(socketId);
+  const name =
+    (info.firstName && info.firstName !== 'Player' && info.firstName !== 'Guest' ? info.firstName : null) ||
+    (existingUser && existingUser.firstName) ||
+    prev.name ||
+    'Player';
+  const username = info.username || (existingUser && existingUser.username) || prev.username || '';
+  onlineUsersMap.set(uid, {
+    id: uid,
+    name,
+    username,
+    lastSeen: new Date().toISOString(),
+    lastSeenMs: Date.now(),
+    sockets: prev.sockets
+  });
+}
+
+function markSocketOffline(socketId, userId = null) {
+  if (userId) {
+    const uid = String(userId);
+    const entry = onlineUsersMap.get(uid);
+    if (entry && entry.sockets) {
+      entry.sockets.delete(socketId);
+      if (entry.sockets.size === 0) {
+        onlineUsersMap.delete(uid);
+      }
+    }
+  }
+  for (const [uid, entry] of onlineUsersMap.entries()) {
+    if (entry.sockets && entry.sockets.has(socketId)) {
+      entry.sockets.delete(socketId);
+      if (entry.sockets.size === 0) {
+        onlineUsersMap.delete(uid);
+      }
+    }
+  }
+}
+
+function getAdminStatsPayload() {
+  const now = Date.now();
+  const allUsers = Object.values(store.users || {});
+  const onlineList = [];
+  for (const [, entry] of onlineUsersMap.entries()) {
+    if (entry.sockets && entry.sockets.size > 0 && now - (entry.lastSeenMs || 0) < 120000) {
+      onlineList.push({
+        id: entry.id,
+        name: entry.name,
+        username: entry.username || ''
+      });
+    }
+  }
+  const totalMain = allUsers.reduce((sum, u) => sum + (Number(u && u.main) || 0), 0);
+  const totalBonus = allUsers.reduce((sum, u) => sum + (Number(u && u.bonus) || 0), 0);
+  return {
+    ok: true,
+    registeredUsers: allUsers.length,
+    onlineUsers: onlineList,
+    totalMain: Number(totalMain.toFixed(2)),
+    totalBonus: Number(totalBonus.toFixed(2)),
+    totalMoney: Number((totalMain + totalBonus).toFixed(2))
+  };
+}
+
+function emitAdminStatsToAdmins() {
+  const payload = getAdminStatsPayload();
+  for (const [, sock] of io.sockets.sockets) {
+    if (String(sock.data.userId || '') === String(ADMIN_ID)) {
+      sock.emit('admin:stats', payload);
+    }
+  }
+}
+
 function parseStoreFile(filePath) {
   if (!fs.existsSync(filePath)) return null;
   const rawStr = fs.readFileSync(filePath, 'utf8');
@@ -91,7 +172,6 @@ function loadStore() {
       };
     }
 
-    // Ensure every user who has claimed bonus or received welcome bonus is locked in claimedBonusUsers
     for (const [uid, u] of Object.entries(store.users)) {
       if (u && (u.bonusClaimed || u.welcomeBonusGiven || (Array.isArray(u.history) && u.history.some(h => h.type === 'welcome_bonus')))) {
         u.bonusClaimed = true;
@@ -141,6 +221,7 @@ function saveStore() {
   saveQueue = saveQueue
     .then(() => {
       writeStoreNow(snapshotStr);
+      emitAdminStatsToAdmins();
     })
     .catch((err) => {
       console.error('Failed to save store:', err.message);
@@ -894,8 +975,12 @@ function getAdminKeyboard() {
 }
 
 async function sendAdminPanel(chatId) {
+  const stats = getAdminStatsPayload();
   const msg =
     `🛡️ *Zina Bingo Admin Panel*\n\n` +
+    `• *የተመዘገቡ ሰዎች:* *${stats.registeredUsers}*\n` +
+    `• *Online ያሉ:* *${stats.onlineUsers.length}*\n` +
+    `• *ጠቅላላ ብር:* *${stats.totalMoney.toFixed(2)} ብር*\n` +
     `• *Telebirr:* \`${store.settings.telebirr}\`\n` +
     `• *CBE:* \`${store.settings.cbe}\`\n` +
     `• *Welcome Bonus (አንድ ጊዜ):* *${store.settings.welcomeBonus} ብር*\n` +
@@ -1917,6 +2002,10 @@ app.get('/status', (req, res) => {
   });
 });
 
+app.get('/api/admin/stats', (req, res) => {
+  res.json(getAdminStatsPayload());
+});
+
 app.get('/api/wallet/:userId', (req, res) => {
   const uid = String(req.params.userId || '').trim();
   if (!uid) return res.status(400).json({ ok: false, error: 'Missing userId' });
@@ -2105,16 +2194,35 @@ app.post('/api/studio/requests/:id/reject', requireStudioPin, async (req, res) =
 app.use(express.static(__dirname));
 
 io.on('connection', (socket) => {
+  const authUid = socket.handshake && socket.handshake.auth && socket.handshake.auth.userId;
+  const authName = socket.handshake && socket.handshake.auth && socket.handshake.auth.name;
+  if (authUid) {
+    socket.data.userId = String(authUid);
+    if (authName) socket.data.username = String(authName);
+    getOrCreateUser(authUid, { firstName: authName || 'Player' });
+    markUserOnline(authUid, { firstName: authName || 'Player' }, socket.id);
+    emitAdminStatsToAdmins();
+  }
+
+  socket.on('admin:get_stats', (payload = {}) => {
+    const uid = String((payload.user && payload.user.id) || socket.data.userId || '');
+    if (uid) markUserOnline(uid, { firstName: (payload.user && payload.user.name) || socket.data.username || 'Player' }, socket.id);
+    if (String(uid) === String(ADMIN_ID)) {
+      socket.emit('admin:stats', getAdminStatsPayload());
+    }
+  });
+
   socket.on('wallet:get', (payload = {}) => {
     const uid = String((payload.user && payload.user.id) || payload.userId || getSocketKey(socket));
+    const uname = (payload.user && payload.user.name) || socket.data.username || 'Player';
     if (payload.user && payload.user.id) {
       socket.data.userId = String(payload.user.id);
       if (payload.user.name) socket.data.username = payload.user.name;
     }
-    getOrCreateUser(uid, {
-      firstName: (payload.user && payload.user.name) || socket.data.username || 'Player'
-    });
+    getOrCreateUser(uid, { firstName: uname });
+    markUserOnline(uid, { firstName: uname }, socket.id);
     emitWalletToUser(uid, socket);
+    emitAdminStatsToAdmins();
   });
 
   socket.on('room:join', (payload = {}) => {
@@ -2125,8 +2233,10 @@ io.on('connection', (socket) => {
       socket.data.userId = payload.user.id ? String(payload.user.id) : socket.id;
       socket.data.username = payload.user.name || 'Player';
       getOrCreateUser(socket.data.userId, { firstName: socket.data.username });
+      markUserOnline(socket.data.userId, { firstName: socket.data.username }, socket.id);
     }
     emitRoomStateToSocket(socket);
+    emitAdminStatsToAdmins();
   });
 
   socket.on('room:leave', async () => {
@@ -2177,6 +2287,7 @@ io.on('connection', (socket) => {
     const username = socket.data.username || 'Player';
     const userId = getSocketKey(socket);
     const user = getOrCreateUser(userId, { firstName: username });
+    markUserOnline(userId, { firstName: username }, socket.id);
 
     if (user.status && user.status !== 'active') {
       socket.emit('board:rejected', { board: boardId, reason: 'restricted' });
@@ -2486,6 +2597,8 @@ io.on('connection', (socket) => {
   });
 
   socket.on('disconnect', async () => {
+    markSocketOffline(socket.id, socket.data.userId);
+    emitAdminStatsToAdmins();
     let changed = false;
     for (const [boardId, entry] of gameState.takenBoards.entries()) {
       if (entry.socketId === socket.id) {
