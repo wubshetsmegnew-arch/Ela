@@ -61,7 +61,7 @@
 
   <script>
     const ADMIN_IDS = ['7379955498'];
-    const currentPin = '1219';
+    const DEFAULT_PIN = '1219';
     const STORE_KEY = 'zina_studio_master_v4';
     let settingsInitialized = false;
     let liveCache = {
@@ -141,7 +141,7 @@
           <div>
             <h3 style="margin:0;">📜 ${escapeHtml(u.name)} (${escapeHtml(u.id)})</h3>
             <span class="label" style="margin:2px 0 0 0;">
-              Bonus: <b>${u.bonusClaimed ? 'Claimed ✅' : 'Not Claimed'}</b> (${Number(u.bonus || 0).toFixed(2)} ብር) ·
+              Bonus: <b>${u.bonusClaimed ? 'Claimed ✅ (አንድ ጊዜ ብቻ)' : 'Not Claimed'}</b> (${Number(u.bonus || 0).toFixed(2)} ብር) ·
               Dep: <b>${Number(u.totalDeposits || 0).toFixed(2)}</b> ·
               Withd: <b>${Number(u.totalWithdrawals || 0).toFixed(2)}</b> ·
               Wins: <b>${Number(u.winsCount || 0)} (${Number(u.totalWon || 0).toFixed(2)} ብር)</b>
@@ -163,20 +163,22 @@
       try {
         const q = new URLSearchParams(location.search);
         const p = (q.get('pin') || '').trim();
-        if (p === currentPin || ADMIN_IDS.includes(p)) {
+        if (p) {
           sessionStorage.setItem('zina_adm_pin', p);
           return p;
         }
-        return sessionStorage.getItem('zina_adm_pin') || currentPin;
+        return sessionStorage.getItem('zina_adm_pin') || DEFAULT_PIN;
       } catch (e) {
-        return currentPin;
+        return DEFAULT_PIN;
       }
     }
 
     function isAdminAuthorized() {
       try {
         const q = new URLSearchParams(location.search);
-        if (q.get('admin') === '1' || q.get('pin') === currentPin || ADMIN_IDS.includes(String(q.get('pin') || ''))) {
+        const qPin = (q.get('pin') || '').trim();
+        if (q.get('admin') === '1' || qPin || ADMIN_IDS.includes(qPin)) {
+          if (qPin) sessionStorage.setItem('zina_adm_pin', qPin);
           sessionStorage.setItem('zina_adm_ok', '1');
           return true;
         }
@@ -190,18 +192,36 @@
       return false;
     }
 
-    function unlockStudio() {
+    async function unlockStudio() {
       const input = document.getElementById('admUnlockInput');
       const val = (input ? input.value : '').trim();
-      if (ADMIN_IDS.includes(val) || val === currentPin) {
-        sessionStorage.setItem('zina_adm_ok', '1');
-        sessionStorage.setItem('zina_adm_pin', val);
-        settingsInitialized = false;
-        toast('Admin access verified');
-        renderLayout();
-        loadAll();
-      } else {
-        toast('Admin ብቻ መግባት ይችላል');
+      if (!val) {
+        toast('PIN ወይም Admin ID ያስገቡ');
+        return;
+      }
+      sessionStorage.setItem('zina_adm_pin', val);
+      try {
+        const r = await fetch('/api/studio/data', {
+          headers: { 'Content-Type': 'application/json', 'x-admin-pin': val }
+        });
+        if (r.ok || ADMIN_IDS.includes(val)) {
+          sessionStorage.setItem('zina_adm_ok', '1');
+          settingsInitialized = false;
+          toast('Admin access verified');
+          renderLayout();
+          loadAll();
+        } else {
+          toast('የተሳሳተ PIN ወይም Admin ID');
+        }
+      } catch (e) {
+        if (ADMIN_IDS.includes(val) || val === DEFAULT_PIN) {
+          sessionStorage.setItem('zina_adm_ok', '1');
+          settingsInitialized = false;
+          renderLayout();
+          loadAll();
+        } else {
+          toast('Admin ብቻ መግባት ይችላል');
+        }
       }
     }
 
@@ -419,7 +439,7 @@
             <div class="grid">
               <div>
                 <span class="label">Audience</span>
-                <select id="bcTarget">
+                <select id="bcTarget" onchange="toggleBcTargetId()">
                   <option value="All Players">All Players</option>
                   <option value="Selected Player">Selected Player</option>
                   <option value="Winners">Winners</option>
@@ -435,6 +455,7 @@
                 </select>
               </div>
             </div>
+            <input type="text" id="bcTargetUserId" placeholder="Selected Player User ID (ለምሳሌ 123456789)" style="display:none;" />
             <textarea id="bcMessage" rows="3" placeholder="ለተጫዋቾች የሚላክ መልእክት ይጻፉ..."></textarea>
             <button class="btn btn-blue" type="button" onclick="sendBroadcast()">📤 Broadcast ላክ</button>
           </div>
@@ -484,6 +505,13 @@
       renderAudit();
       renderTickets();
       renderBackups();
+    }
+
+    function toggleBcTargetId() {
+      const sel = document.getElementById('bcTarget');
+      const inp = document.getElementById('bcTargetUserId');
+      if (!sel || !inp) return;
+      inp.style.display = sel.value === 'Selected Player' ? 'block' : 'none';
     }
 
     function renderTabs() {
@@ -713,13 +741,29 @@
         <tr><td>${escapeHtml(a.user)}</td><td>${escapeHtml(a.action)}</td><td>${escapeHtml(a.amount)}</td><td>${escapeHtml(a.reason)}</td></tr>`).join('');
     }
 
-    function sendBroadcast() {
+    async function sendBroadcast() {
       const msg = (document.getElementById('bcMessage').value || '').trim();
       const target = document.getElementById('bcTarget').value;
       const type = document.getElementById('bcType').value;
+      const targetUserId = (document.getElementById('bcTargetUserId')?.value || '').trim();
       if (!msg) return toast('መልእክት ያስገቡ');
-      document.getElementById('bcMessage').value = '';
-      notifyAction(`${type} -> ${target}: ${msg}`);
+      if (target === 'Selected Player' && !targetUserId) return toast('የተጠቃሚ User ID ያስገቡ');
+
+      try {
+        const r = await fetch('/api/studio/broadcast', {
+          method: 'POST',
+          headers: headers(),
+          body: JSON.stringify({ target, type, message: msg, targetUserId })
+        });
+        const d = await r.json();
+        if (!r.ok || !d.ok) {
+          return toast('Broadcast አልተላከም: ' + (d.error || ''));
+        }
+        document.getElementById('bcMessage').value = '';
+        notifyAction(`${type} -> ${target} (${d.sentCount ?? 0} sent): ${msg}`);
+      } catch (e) {
+        toast('ስህተት: ' + e.message);
+      }
     }
 
     function exportCsv() {
@@ -769,6 +813,7 @@
         });
         const d = await r.json();
         if (!r.ok || !d.ok) return alert('❌ Import አልተሳካም: ' + (d.error || ''));
+        settingsInitialized = false;
         alert('✅ Store በተሳካ ሁኔታ ተመልሷል! Users: ' + d.usersCount);
         loadAll();
       } catch (e) {
