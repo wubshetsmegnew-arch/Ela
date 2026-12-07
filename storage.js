@@ -2,10 +2,6 @@ const fs = require('fs');
 const path = require('path');
 
 // GitHub Free Cloud Backup (Render ሲጠፋና ሲነሳ ዳታ እንዳይጠፋ)
-// በ Render Environment Variables ላይ እነዚህን 3 ነገሮች ብታስገባ በነፃ GitHub ላይ ይቀመጣል፦
-// GITHUB_TOKEN = የGitHub Personal Access Token (repo ፍቃድ ያለው)
-// GITHUB_REPO  = wubshetmegnew-arch/Ela (ወይም የአንተ owner/repo)
-// GITHUB_BRANCH = main
 const GITHUB_TOKEN = (process.env.GITHUB_TOKEN || '').trim();
 const GITHUB_REPO = (process.env.GITHUB_REPO || 'wubshetmegnew-arch/Ela').trim();
 const GITHUB_BRANCH = (process.env.GITHUB_BRANCH || 'main').trim();
@@ -23,6 +19,7 @@ function initStorage({ storageDir, defaultStore, onAfterLoad, onAfterSave }) {
   let remoteSha = null;
   let saveQueue = Promise.resolve();
   let remoteTimer = null;
+  let initialLoadDone = false;
 
   function parseStoreFile(filePath) {
     if (!fs.existsSync(filePath)) return null;
@@ -51,9 +48,9 @@ function initStorage({ storageDir, defaultStore, onAfterLoad, onAfterSave }) {
     fs.writeFileSync(backupFile, snapshotStr, 'utf8');
   }
 
-  async function pullFromGitHub() {
+  async function fetchRepoFileJson(repoPath) {
     if (!GITHUB_TOKEN || !GITHUB_REPO) return null;
-    const url = `https://api.github.com/repos/${GITHUB_REPO}/contents/${REMOTE_PATH}?ref=${encodeURIComponent(GITHUB_BRANCH)}`;
+    const url = `https://api.github.com/repos/${GITHUB_REPO}/contents/${repoPath}?ref=${encodeURIComponent(GITHUB_BRANCH)}`;
     const res = await fetch(url, {
       headers: {
         Authorization: `Bearer ${GITHUB_TOKEN}`,
@@ -63,14 +60,29 @@ function initStorage({ storageDir, defaultStore, onAfterLoad, onAfterSave }) {
     });
     if (!res.ok) return null;
     const json = await res.json();
-    if (json && json.sha) remoteSha = json.sha;
-    if (!json || !json.content) return null;
+    if (!json || !json.content) return { data: null, sha: json?.sha || null };
     const decoded = Buffer.from(json.content, 'base64').toString('utf8');
-    return JSON.parse(decoded);
+    return { data: JSON.parse(decoded), sha: json.sha || null };
+  }
+
+  async function pullFromGitHub() {
+    const primary = await fetchRepoFileJson(REMOTE_PATH);
+    if (primary && primary.sha) remoteSha = primary.sha;
+    if (primary && primary.data) return primary.data;
+
+    // ባዶ ከሆነ በ repo ውስጥ የቆየ zina_bingo_data.json ወይም .bak.json ካለ ፈልግ
+    const legacyPaths = ['zina_bingo_data.json', 'zina_bingo_data.bak.json', 'data/zina_bingo_data.json'];
+    for (const p of legacyPaths) {
+      const legacy = await fetchRepoFileJson(p);
+      if (legacy && legacy.data && legacy.data.users && Object.keys(legacy.data.users).length > 0) {
+        return legacy.data;
+      }
+    }
+    return null;
   }
 
   async function pushToGitHub(snapshotStr) {
-    if (!GITHUB_TOKEN || !GITHUB_REPO) return;
+    if (!GITHUB_TOKEN || !GITHUB_REPO || !initialLoadDone) return;
     const url = `https://api.github.com/repos/${GITHUB_REPO}/contents/${REMOTE_PATH}`;
     const body = {
       message: `sync store ${new Date().toISOString()}`,
@@ -96,8 +108,8 @@ function initStorage({ storageDir, defaultStore, onAfterLoad, onAfterSave }) {
         remoteSha = json.content.sha;
       }
     } else if (res.status === 409 || res.status === 422) {
-      // SHA conflict ከሆነ የቅርብ ጊዜውን sha አምጥተህ እንደገና ሞክር
-      await pullFromGitHub();
+      const latest = await fetchRepoFileJson(REMOTE_PATH);
+      if (latest && latest.sha) remoteSha = latest.sha;
       if (remoteSha) {
         body.sha = remoteSha;
         const retry = await fetch(url, {
@@ -121,7 +133,7 @@ function initStorage({ storageDir, defaultStore, onAfterLoad, onAfterSave }) {
   }
 
   function scheduleRemotePush(snapshotStr) {
-    if (!GITHUB_TOKEN || !GITHUB_REPO) return;
+    if (!GITHUB_TOKEN || !GITHUB_REPO || !initialLoadDone) return;
     clearTimeout(remoteTimer);
     remoteTimer = setTimeout(() => {
       pushToGitHub(snapshotStr).catch((e) => {
@@ -169,6 +181,8 @@ function initStorage({ storageDir, defaultStore, onAfterLoad, onAfterSave }) {
       }
     } catch (err) {
       console.error('Failed to pull remote store:', err.message);
+    } finally {
+      initialLoadDone = true;
     }
     return store;
   }
@@ -210,4 +224,3 @@ function initStorage({ storageDir, defaultStore, onAfterLoad, onAfterSave }) {
 }
 
 module.exports = { initStorage };
-
