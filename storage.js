@@ -70,7 +70,6 @@ function initStorage({ storageDir, defaultStore, onAfterLoad, onAfterSave }) {
     if (primary && primary.sha) remoteSha = primary.sha;
     if (primary && primary.data) return primary.data;
 
-    // ባዶ ከሆነ በ repo ውስጥ የቆየ zina_bingo_data.json ወይም .bak.json ካለ ፈልግ
     const legacyPaths = ['zina_bingo_data.json', 'zina_bingo_data.bak.json', 'data/zina_bingo_data.json'];
     for (const p of legacyPaths) {
       const legacy = await fetchRepoFileJson(p);
@@ -82,7 +81,10 @@ function initStorage({ storageDir, defaultStore, onAfterLoad, onAfterSave }) {
   }
 
   async function pushToGitHub(snapshotStr) {
-    if (!GITHUB_TOKEN || !GITHUB_REPO || !initialLoadDone) return;
+    if (!GITHUB_TOKEN || !GITHUB_REPO || !initialLoadDone) {
+      console.warn('GitHub push skipped: missing token/repo or initial load not finished.');
+      return;
+    }
     const url = `https://api.github.com/repos/${GITHUB_REPO}/contents/${REMOTE_PATH}`;
     const body = {
       message: `sync store ${new Date().toISOString()}`,
@@ -107,6 +109,7 @@ function initStorage({ storageDir, defaultStore, onAfterLoad, onAfterSave }) {
       if (json && json.content && json.content.sha) {
         remoteSha = json.content.sha;
       }
+      console.log('Synced store to GitHub:', REMOTE_PATH);
     } else if (res.status === 409 || res.status === 422) {
       const latest = await fetchRepoFileJson(REMOTE_PATH);
       if (latest && latest.sha) remoteSha = latest.sha;
@@ -127,8 +130,13 @@ function initStorage({ storageDir, defaultStore, onAfterLoad, onAfterSave }) {
           if (rJson && rJson.content && rJson.content.sha) {
             remoteSha = rJson.content.sha;
           }
+          console.log('Synced store to GitHub after SHA refresh:', REMOTE_PATH);
+        } else {
+          console.error('GitHub push retry failed:', retry.status, await retry.text());
         }
       }
+    } else {
+      console.error('GitHub push failed:', res.status, await res.text());
     }
   }
 
