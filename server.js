@@ -8,6 +8,7 @@ const path = require('path');
 const { Server } = require('socket.io');
 const cors = require('cors');
 const crypto = require('crypto');
+const { initStorage } = require('./storage');
 
 const app = express();
 app.use(cors());
@@ -47,21 +48,51 @@ const LOBBY_SECONDS = 30;
 const CALL_INTERVAL_MS = 2500;
 const TOTAL_BOARDS = 600;
 
-const DATA_FILE = path.join(STORAGE_DIR, 'zina_bingo_data.json');
-const BACKUP_FILE = path.join(STORAGE_DIR, 'zina_bingo_data.bak.json');
-
-let store = {
-  settings: {
-    telebirr: '09XXXXXXXX (ስም ያስገቡ)',
-    cbe: '1000XXXXXXXXX (ስም ያስገቡ)',
-    welcomeBonus: 10,
-    minDeposit: 20,
-    minWithdraw: 50
+const storage = initStorage({
+  storageDir: STORAGE_DIR,
+  defaultStore: {
+    settings: {
+      telebirr: '09XXXXXXXX (ስም ያስገቡ)',
+      cbe: '1000XXXXXXXXX (ስም ያስገቡ)',
+      welcomeBonus: 10,
+      minDeposit: 20,
+      minWithdraw: 50
+    },
+    users: {},
+    requests: {},
+    claimedBonusUsers: {}
   },
-  users: {},
-  requests: {},
-  claimedBonusUsers: {}
-};
+  onAfterLoad: (st, backup) => {
+    st.claimedBonusUsers = {
+      ...(st.claimedBonusUsers || {}),
+      ...(backup && backup.claimedBonusUsers ? backup.claimedBonusUsers : {})
+    };
+
+    for (const [uid, u] of Object.entries(st.users || {})) {
+      if (
+        u &&
+        (u.bonusClaimed ||
+          u.welcomeBonusGiven ||
+          (Array.isArray(u.history) && u.history.some((h) => h && h.type === 'welcome_bonus')))
+      ) {
+        u.bonusClaimed = true;
+        u.welcomeBonusGiven = true;
+        if (!st.claimedBonusUsers[uid]) {
+          st.claimedBonusUsers[uid] = {
+            claimedAt: u.createdAt || new Date().toISOString(),
+            amount: Number(u.bonus || (st.settings && st.settings.welcomeBonus) || 0)
+          };
+        }
+      }
+    }
+  },
+  onAfterSave: () => {
+    emitAdminStatsToAdmins();
+  }
+});
+
+const store = storage.store;
+const saveStore = storage.saveStore;
 
 // Online users map: userId -> { id, name, username, socketCount, lastSeen }
 const onlineUsersMap = new Map();
@@ -143,99 +174,6 @@ function emitAdminStatsToAdmins() {
     }
   }
 }
-
-function parseStoreFile(filePath) {
-  if (!fs.existsSync(filePath)) return null;
-  const rawStr = fs.readFileSync(filePath, 'utf8');
-  if (!rawStr || !rawStr.trim()) return null;
-  const raw = JSON.parse(rawStr);
-  if (!raw || typeof raw !== 'object') return null;
-  return raw;
-}
-
-function loadStore() {
-  try {
-    const primary = parseStoreFile(DATA_FILE);
-    const backup = parseStoreFile(BACKUP_FILE);
-
-    const primaryUsersCount = primary && primary.users ? Object.keys(primary.users).length : 0;
-    const backupUsersCount = backup && backup.users ? Object.keys(backup.users).length : 0;
-
-    const chosen = (primaryUsersCount === 0 && backupUsersCount > 0) ? backup : (primary || backup);
-    if (chosen) {
-      store.settings = { ...store.settings, ...(chosen.settings || {}) };
-      store.users = chosen.users || {};
-      store.requests = chosen.requests || {};
-      store.claimedBonusUsers = {
-        ...(chosen.claimedBonusUsers || {}),
-        ...(backup && backup.claimedBonusUsers ? backup.claimedBonusUsers : {})
-      };
-    }
-
-    for (const [uid, u] of Object.entries(store.users)) {
-      if (u && (u.bonusClaimed || u.welcomeBonusGiven || (Array.isArray(u.history) && u.history.some(h => h.type === 'welcome_bonus')))) {
-        u.bonusClaimed = true;
-        u.welcomeBonusGiven = true;
-        if (!store.claimedBonusUsers[uid]) {
-          store.claimedBonusUsers[uid] = {
-            claimedAt: u.createdAt || new Date().toISOString(),
-            amount: Number(u.bonus || store.settings.welcomeBonus || 0)
-          };
-        }
-      }
-    }
-  } catch (err) {
-    console.error('Failed to load store:', err.message);
-    try {
-      const backup = parseStoreFile(BACKUP_FILE);
-      if (backup) {
-        store.settings = { ...store.settings, ...(backup.settings || {}) };
-        store.users = backup.users || {};
-        store.requests = backup.requests || {};
-        store.claimedBonusUsers = backup.claimedBonusUsers || {};
-      }
-    } catch (bErr) {
-      console.error('Failed to load backup store:', bErr.message);
-    }
-  }
-}
-
-let saveQueue = Promise.resolve();
-
-function writeStoreNow(snapshotStr) {
-  const tmpFile = `${DATA_FILE}.${process.pid}.${Date.now()}.tmp`;
-  fs.writeFileSync(tmpFile, snapshotStr, 'utf8');
-  fs.renameSync(tmpFile, DATA_FILE);
-  fs.writeFileSync(BACKUP_FILE, snapshotStr, 'utf8');
-}
-
-function saveStore() {
-  let snapshotStr;
-  try {
-    snapshotStr = JSON.stringify(store, null, 2);
-  } catch (err) {
-    console.error('Failed to serialize store:', err.message);
-    return Promise.resolve();
-  }
-
-  saveQueue = saveQueue
-    .then(() => {
-      writeStoreNow(snapshotStr);
-      emitAdminStatsToAdmins();
-    })
-    .catch((err) => {
-      console.error('Failed to save store:', err.message);
-      try {
-        writeStoreNow(snapshotStr);
-      } catch (retryErr) {
-        console.error('Retry save store failed:', retryErr.message);
-      }
-    });
-
-  return saveQueue;
-}
-
-loadStore();
 
 const adminSessions = new Map();
 
@@ -2630,7 +2568,8 @@ io.on('connection', (socket) => {
   });
 });
 
-server.listen(PORT, '0.0.0.0', () => {
+server.listen(PORT, '0.0.0.0', async () => {
+  await storage.loadAll();
   console.log(`Bingo server running on port ${PORT}`);
   startLobby();
   startBotPolling();
