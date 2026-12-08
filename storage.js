@@ -21,6 +21,16 @@ function initStorage({ storageDir, defaultStore, onAfterLoad, onAfterSave }) {
   let remoteTimer = null;
   let initialLoadDone = false;
 
+  function githubHeaders() {
+    return {
+      Authorization: `Bearer ${GITHUB_TOKEN}`,
+      Accept: 'application/vnd.github+json',
+      'X-GitHub-Api-Version': '2022-11-28',
+      'Content-Type': 'application/json',
+      'User-Agent': 'ZinaBingo-Storage'
+    };
+  }
+
   function parseStoreFile(filePath) {
     if (!fs.existsSync(filePath)) return null;
     const rawStr = fs.readFileSync(filePath, 'utf8');
@@ -51,14 +61,18 @@ function initStorage({ storageDir, defaultStore, onAfterLoad, onAfterSave }) {
   async function fetchRepoFileJson(repoPath) {
     if (!GITHUB_TOKEN || !GITHUB_REPO) return null;
     const url = `https://api.github.com/repos/${GITHUB_REPO}/contents/${repoPath}?ref=${encodeURIComponent(GITHUB_BRANCH)}`;
-    const res = await fetch(url, {
-      headers: {
-        Authorization: `Bearer ${GITHUB_TOKEN}`,
-        Accept: 'application/vnd.github+json',
-        'User-Agent': 'ZinaBingo-Storage'
-      }
-    });
-    if (!res.ok) return null;
+    const res = await fetch(url, { headers: githubHeaders() });
+
+    if (res.status === 404) {
+      // ፋይሉ ገና ካልተፈጠረ 404 መምጣቱ የተለመደ ነው፤ ነገር ግን repo/branch ስህተት ከሆነ PUT ላይ ይታያል
+      return null;
+    }
+    if (!res.ok) {
+      const errText = await res.text();
+      console.error(`GitHub GET failed (${res.status}) [${GITHUB_REPO} @ ${GITHUB_BRANCH} / ${repoPath}]:`, errText);
+      return null;
+    }
+
     const json = await res.json();
     if (!json || !json.content) return { data: null, sha: json?.sha || null };
     const decoded = Buffer.from(json.content, 'base64').toString('utf8');
@@ -85,6 +99,7 @@ function initStorage({ storageDir, defaultStore, onAfterLoad, onAfterSave }) {
       console.warn('GitHub push skipped: missing token/repo or initial load not finished.');
       return;
     }
+
     const url = `https://api.github.com/repos/${GITHUB_REPO}/contents/${REMOTE_PATH}`;
     const body = {
       message: `sync store ${new Date().toISOString()}`,
@@ -95,12 +110,7 @@ function initStorage({ storageDir, defaultStore, onAfterLoad, onAfterSave }) {
 
     const res = await fetch(url, {
       method: 'PUT',
-      headers: {
-        Authorization: `Bearer ${GITHUB_TOKEN}`,
-        Accept: 'application/vnd.github+json',
-        'Content-Type': 'application/json',
-        'User-Agent': 'ZinaBingo-Storage'
-      },
+      headers: githubHeaders(),
       body: JSON.stringify(body)
     });
 
@@ -109,7 +119,7 @@ function initStorage({ storageDir, defaultStore, onAfterLoad, onAfterSave }) {
       if (json && json.content && json.content.sha) {
         remoteSha = json.content.sha;
       }
-      console.log('Synced store to GitHub:', REMOTE_PATH);
+      console.log(`Synced store to GitHub (${GITHUB_REPO} [${GITHUB_BRANCH}]):`, REMOTE_PATH);
     } else if (res.status === 409 || res.status === 422) {
       const latest = await fetchRepoFileJson(REMOTE_PATH);
       if (latest && latest.sha) remoteSha = latest.sha;
@@ -117,12 +127,7 @@ function initStorage({ storageDir, defaultStore, onAfterLoad, onAfterSave }) {
         body.sha = remoteSha;
         const retry = await fetch(url, {
           method: 'PUT',
-          headers: {
-            Authorization: `Bearer ${GITHUB_TOKEN}`,
-            Accept: 'application/vnd.github+json',
-            'Content-Type': 'application/json',
-            'User-Agent': 'ZinaBingo-Storage'
-          },
+          headers: githubHeaders(),
           body: JSON.stringify(body)
         });
         if (retry.ok) {
@@ -136,7 +141,11 @@ function initStorage({ storageDir, defaultStore, onAfterLoad, onAfterSave }) {
         }
       }
     } else {
-      console.error('GitHub push failed:', res.status, await res.text());
+      const errText = await res.text();
+      console.error(
+        `GitHub push failed: ${res.status} (url=${url}, branch=${GITHUB_BRANCH}, tokenPrefix=${GITHUB_TOKEN.slice(0, 8)}...)`,
+        errText
+      );
     }
   }
 
