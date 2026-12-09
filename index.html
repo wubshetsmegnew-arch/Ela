@@ -57,8 +57,8 @@
     .cg .c.win{background:var(--gr);color:#04140C;box-shadow:0 0 10px rgba(34,229,139,0.7)}
     .cg .c.yl{background:var(--ye);color:#1a1400}
     .am{background:var(--sl);border-radius:12px;padding:16px 10px;text-align:center;font-family:'Noto Sans Ethiopic',sans-serif;font-weight:800;font-size:15px;line-height:1.5;color:var(--ye)}
-    .foot{display:flex;gap:8px;padding:8px 10px}
-    .foot .btn{flex:1}
+    .foot{display:flex;gap:6px;padding:8px 10px}
+    .foot .btn{flex:1;padding:10px 8px;font-size:13px}
     .ov{position:fixed;inset:0;background:rgba(0,0,0,0.82);display:flex;align-items:center;justify-content:center;padding:12px;overflow-y:auto;z-index:20}
     .modal{position:relative;background:var(--bg);border:2px solid var(--gr);box-shadow:0 0 40px rgba(34,229,139,0.35);border-radius:18px;padding:14px;width:100%;max-width:360px;text-align:center;margin:auto;transform:none}
     .modal h1{margin:0;font-size:42px;font-weight:800;letter-spacing:2px;background:linear-gradient(90deg,var(--B),var(--I),var(--N),var(--G),var(--O));-webkit-background-clip:text;background-clip:text;color:transparent;animation:pop .6s ease-out}
@@ -76,14 +76,13 @@
     .badge{padding:4px 10px;border-radius:8px;font-size:12px;font-weight:800}.badge.win{background:#0E9F63}.badge.loss{background:#B91C1C}.g2{display:grid;grid-template-columns:1fr 1fr;gap:8px;font-size:14px}
     .av{width:52px;height:52px;border-radius:50%;background:linear-gradient(135deg,var(--O),var(--N));display:flex;align-items:center;justify-content:center;font-size:22px;font-weight:800}
     .low{background:#2A1215;border:1.5px solid #EF4444;border-radius:12px;padding:10px;margin-top:8px}.low b{display:block;color:#FCA5A5;font-size:14px;font-weight:800}.low small{display:block;color:#C9A3A3;font-size:12px;margin-top:3px;font-weight:600}
-    .wcn{margin-top:8px;padding:8px;border-radius:10px;background:var(--sl);color:var(--ye);font-size:15px;font-weight:800}
     .split{background:var(--sl);border-radius:10px;padding:8px;margin-top:8px;font-size:13px;color:var(--ye)}.split b{color:var(--gr)}.split small{display:block;color:var(--mu);font-size:11px;margin-top:3px;font-weight:600}
     .pv{position:sticky;bottom:0;z-index:2;display:grid;gap:8px;margin:10px -10px -8px;padding:8px 10px;background:var(--bg);border-top:1px solid var(--sl2)}.pv .cg{gap:2px}.pv .cg .h{font-size:11px;padding:2px 0}.pv .cg .c{aspect-ratio:auto;height:22px;font-size:11px;border-radius:5px}
-    .hp{text-align:left;max-width:380px}.hp h3{margin:12px 0 4px;font-size:15px;color:var(--ye)}.hp ol{margin:0;padding-left:20px;font-size:13px;line-height:1.7;font-family:'Noto Sans Ethiopic','Plus Jakarta Sans',sans-serif}
+    .hp{text-align:left;max-width:380px}
     .cards.n1 .card{padding:8px}.cards.n1 .card .t{font-size:13px;color:#fff;justify-content:center;gap:10px;margin-bottom:6px}.cards.n1 .cg{gap:4px}.cards.n1 .cg .h{aspect-ratio:1;display:flex;align-items:center;justify-content:center;font-size:18px;padding:0;border-radius:9px}.cards.n1 .cg .c{aspect-ratio:1;height:auto;font-size:19px;border-radius:9px}
     .cards.n2 .card{padding:5px;margin-bottom:6px}.cards.n2 .card .t{margin-bottom:3px}.cards.n2 .cg{gap:2px}.cards.n2 .cg .h{font-size:12px;padding:2px 0}.cards.n2 .cg .c{aspect-ratio:auto;height:26px;font-size:14px;border-radius:6px}
     .top{flex-wrap:nowrap;gap:5px}.top .btn{padding:9px 10px;font-size:13px}.top .pill{padding:6px 8px}.top .timer{padding:6px 9px;font-size:18px}
-    .rf{margin-left:auto;display:flex;align-items:center;gap:5px;background:linear-gradient(135deg,#FACC15,#F59E0B);color:#1a1100;box-shadow:0 0 14px rgba(250,204,21,0.4);white-space:nowrap}.rf:active{transform:scale(.94)}.rf .ic{display:inline-block;font-size:16px;font-weight:800}.rf .ic.spin{animation:sp .6s linear}@keyframes sp{to{transform:rotate(360deg)}}
+    .rf{margin-left:auto;display:flex;align-items:center;gap:5px;background:linear-gradient(135deg,#FACC15,#F59E0B);color:#1a1100;box-shadow:0 0 14px rgba(250,204,21,0.4);white-space:nowrap}.rf:active{transform:scale(.94)}
     .inp{width:100%;background:var(--sl);color:#fff;border:1px solid var(--sl2);border-radius:10px;padding:9px 10px;font:inherit;font-size:14px;margin-top:4px}
     .msg-err{margin-top:8px;padding:8px 10px;border-radius:8px;background:#3B1115;border:1px solid #EF4444;color:#FCA5A5;font-size:12px;line-height:1.4}
     .msg-ok{margin-top:8px;padding:8px 10px;border-radius:8px;background:#093322;border:1px solid var(--gr);color:var(--gr);font-size:12px;line-height:1.4}
@@ -98,7 +97,6 @@
     .adm-u{display:flex;justify-content:space-between;align-items:center;padding:6px 0;border-bottom:1px solid var(--sl2);font-size:12px}
     .adm-u:last-child{border-bottom:0}
     .dot-on{color:var(--gr);font-weight:800}
-    @media(prefers-reduced-motion:reduce){.modal h1,.rf .ic.spin{animation:none}}
   </style>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/socket.io/4.7.5/socket.io.min.js"></script>
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
@@ -169,7 +167,7 @@
 
       const S = {
         phase: 'lobby',
-        t: 30,
+        t: 20,
         room: null,
         rn: 1,
         rooms: [{ s: 10, n: 1 }, { s: 10, n: 2 }],
@@ -321,7 +319,7 @@
         const live = S.phase !== 'lobby' ? '<div class="ban"><span>Game in progress</span><button type="button" class="btn grn" data-a="watch">Watch live</button></div>' : '';
         return (
           '<div class="main">' +
-          '<div class="bar top"><button type="button" class="btn red" data-a="leave">Leave</button><div class="timer">' + (S.phase === 'lobby' ? S.t + 's' : '-') + '</div><div class="pill"><small>My Wallet</small><b>' + fmt(tot()) + '</b></div><div class="pill"><small>Stake</small><b>' + S.stake + '</b></div><button type="button" class="btn rf" data-a="refresh"><span class="ic">⟳</span>Refresh</button></div>' +
+          '<div class="bar top"><button type="button" class="btn red" data-a="leave">Leave</button><div class="timer">' + (S.phase === 'lobby' ? S.t + 's' : '-') + '</div><div class="pill"><small>My Wallet</small><b>' + fmt(tot()) + '</b></div><div class="pill"><small>Stake</small><b>' + S.stake + '</b></div><button type="button" class="btn rf" data-a="refresh">⟳ Refresh</button></div>' +
           '<div class="bar" style="margin-top:8px"><div class="pill"><small>Boards</small><b>' + S.mine.length + '/2</b></div><div class="pill"><small>My Balance</small><b>' + fmt(tot()) + '</b></div><div class="pill"><b>' + (S.room ? S.room.s : S.stake) + ' # ' + (S.room ? S.room.n : S.rn) + '</b></div></div>' +
           (S.lowNeed ? low(S.lowNeed) : '') +
           live +
@@ -358,14 +356,14 @@
           '<div class="tg"><button type="button" data-a="sound" class="' + (S.sound ? 'on' : '') + '">Sound ' + (S.sound ? 'ON' : 'OFF') + '</button><button type="button" data-a="auto" class="' + (S.auto ? 'on' : '') + '">Auto ' + (S.auto ? 'ON' : 'OFF') + '</button></div>' +
           cards +
           '</div></div></div>' +
-          '<div class="foot"><button type="button" class="btn red" data-a="leave">Leave</button><button type="button" class="btn" data-a="refresh">Refresh</button><button type="button" class="btn ' + (S.auto ? 'on' : '') + '" data-a="auto">Automatic</button></div>'
+          '<div class="foot"><button type="button" class="btn red" data-a="leave">Leave</button><button type="button" class="btn grn" data-a="claim_bingo">BINGO</button><button type="button" class="btn" data-a="refresh">Refresh</button><button type="button" class="btn ' + (S.auto ? 'on' : '') + '" data-a="auto">Auto</button></div>'
         );
       }
 
       function modal() {
         const w = S.win;
         return (
-          '<div class="ov"><div class="modal"><h1>BINGO!</h1><p style="font-size:16px;margin:6px 0 10px"><span style="color:var(--gr)">' + w.name + '</span> has won the game</p>' +
+          '<div class="ov" id="bingo_overlay"><div class="modal"><h1>BINGO!</h1><p style="font-size:16px;margin:6px 0 10px"><span style="color:var(--gr)">' + w.name + '</span> has won the game</p>' +
           '<div style="color:var(--ye);font-size:13px;margin:-4px 0 8px">' + (PNAME[w.pt] || 'BINGO!') + '</div>' +
           '<div class="card"><div class="t"><span>Board #' + w.id + '</span><span>Prize ' + fmt(w.prize) + '</span></div>' + cardHtml(w.id, null, 'win', w.ln) + '</div>' +
           '<div class="split">Prize <b>' + fmt(w.prize) + '</b></div>' +
@@ -611,7 +609,7 @@
           return;
         } else if (a === 'reload') {
           fetchLiveWallet();
-          if (LIVE) { emit('wallet:get', { user: ME }); if (S.room) liveJoin(S.room); }
+          if (LIVE) { emit('wallet:get', { user: ME }); if (S.room) emit(EV.join, { room: roomKey(), stake: S.room.s, user: ME }); }
           showBanner('Refreshed');
           return;
         } else if (a === 'pick' && S.phase === 'lobby') {
@@ -622,6 +620,11 @@
           else { S.mine = []; S.paid = {}; S.room = null; S.left = false; S.lowNeed = 0; }
         } else if (a === 'watch') {
           S.left = false;
+        } else if (a === 'claim_bingo') {
+          if (S.phase === 'play') {
+            initMarks();
+            S.mine.forEach((id) => liveBingo(id));
+          }
         } else if (a === 'auto') {
           S.auto = !S.auto;
           if (LIVE) emit(EV.auto, { room: roomKey(), auto: S.auto, user: ME });
@@ -785,7 +788,7 @@
         if (changed) {
           fetchLiveWallet();
           emit('wallet:get', { user: ME });
-          if (S.room) liveJoin(S.room);
+          if (S.room) emit(EV.join, { room: roomKey(), stake: S.room.s, user: ME });
           render(1);
         }
       }
@@ -794,11 +797,15 @@
       const emit = (ev, d) => { try { if (socket && socket.connected) socket.emit(ev, d); } catch (e) {} };
       const isMine = (x) => S.mine.includes(+x.board) || (x.userId != null && String(x.userId) === ME.id);
 
-      function liveJoin(r) { emit(EV.join, { room: r.s + '-' + r.n, stake: r.s, user: ME }); fetchLiveWallet(); }
+      function liveJoin(r) {
+        emit(EV.join, { room: r.s + '-' + r.n, stake: r.s, user: ME });
+        fetchLiveWallet();
+      }
+
       function liveLeave() {
         if (S.phase === 'lobby' || S.left) {
           emit(EV.leave, { room: roomKey() });
-          S.mine = []; S.paid = {}; S.room = null; S.lowNeed = 0;
+          S.mine = []; S.paid = {}; S.room = null; S.left = false; S.lowNeed = 0;
           fetchLiveWallet();
         } else {
           S.left = true;
@@ -806,12 +813,13 @@
       }
 
       function livePick(i) {
+        if (S.phase !== 'lobby') return;
         const rk = roomKey();
         if (S.mine.includes(i)) {
           S.mine = S.mine.filter((x) => x !== i);
           delete S.booked[i]; delete S.paid[i]; S.lowNeed = 0;
           emit(EV.release, { room: rk, board: i });
-        } else if (!S.booked[i] && S.mine.length < 2) {
+        } else if (!S.booked[i] && !S.paid[i] && S.mine.length < 2) {
           if (tot() < S.stake) { S.lowNeed = S.stake; render(1); return; }
           S.lowNeed = 0; S.mine.push(i); S.booked[i] = ME.name; S.paid[i] = 1;
           emit(EV.pick, { room: rk, board: i, user: ME });
@@ -992,13 +1000,13 @@
         const h = mh[0] || w[0];
         const pool = d.derash != null ? +d.derash : d.pool != null ? +d.pool : getPoolValue();
         const prize = d.prize != null && isFinite(+d.prize) ? +d.prize : Math.floor(pool / w.length);
-        const holdSec = d.t && isFinite(+d.t) ? +d.t : 8;
+        const holdSec = d.t && isFinite(+d.t) ? +d.t : 7;
         S.phase = 'win';
         S.t = holdSec;
         S.holdUntil = Date.now() + holdSec * 1000;
         S.queued = null;
         S.called = called;
-        S.win = { id: h.board, name: mh.length ? ME.name + ' (You)' : h.name, ln: h.line, pt: h.pattern, prize, called };
+        S.win = { id: h.board, name: mh.length ? ME.name + ' (You)' : h.name, ln: h.line, pt: h.pattern, prize, called, local: Boolean(local) };
         if (d.wallet) applyWallet(d.wallet);
         render(1);
       }
@@ -1024,7 +1032,7 @@
             fetchAdminStats();
             emit('admin:get_stats', { user: ME });
           }
-          if (S.room) liveJoin(S.room);
+          if (S.room) emit(EV.join, { room: roomKey(), stake: S.room.s, user: ME });
           render(1);
         });
         socket.on('disconnect', () => { render(1); });
@@ -1101,7 +1109,7 @@
 
       liveInit();
       render();
-      setInterval(tick, 500);
+      setInterval(tick, 300);
     })();
   </script>
 </body>
