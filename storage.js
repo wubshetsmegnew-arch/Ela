@@ -64,7 +64,6 @@ function initStorage({ storageDir, defaultStore, onAfterLoad, onAfterSave }) {
     const res = await fetch(url, { headers: githubHeaders() });
 
     if (res.status === 404) {
-      // ፋይሉ ገና ካልተፈጠረ 404 መምጣቱ የተለመደ ነው፤ ነገር ግን repo/branch ስህተት ከሆነ PUT ላይ ይታያል
       return null;
     }
     if (!res.ok) {
