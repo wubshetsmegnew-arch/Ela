@@ -23,6 +23,13 @@
       "createdAt": "2026-12-09T17:29:20.873Z",
       "history": [
         {
+          "type": "deposit_request",
+          "amount": 500,
+          "txNumber": "Ghkl",
+          "reqId": "DEP_1796837435324_5614956902",
+          "time": "2026-12-09T17:30:35.799Z"
+        },
+        {
           "type": "welcome_bonus",
           "amount": 10,
           "note": "የጀማሪ ቦነስ (አንድ ጊዜ ብቻ)",
@@ -31,7 +38,19 @@
       ]
     }
   },
-  "requests": {},
+  "requests": {
+    "DEP_1796837435324_5614956902": {
+      "id": "DEP_1796837435324_5614956902",
+      "type": "deposit",
+      "userId": "5614956902",
+      "userName": "Ela",
+      "amount": 500,
+      "txNumber": "Ghkl",
+      "photoUrl": "/uploads/DEP_1796837435324_5614956902.jpg",
+      "status": "pending",
+      "createdAt": "2026-12-09T17:30:35.799Z"
+    }
+  },
   "claimedBonusUsers": {
     "5614956902": {
       "claimedAt": "2026-12-09T17:29:20.873Z",
