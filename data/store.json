@@ -11,9 +11,9 @@
       "id": "5614956902",
       "firstName": "Ela",
       "username": "lijelias12",
-      "main": 0,
+      "main": 500,
       "bonus": 10,
-      "dep": 0,
+      "dep": 500,
       "withd": 0,
       "winsCount": 0,
       "totalWon": 0,
@@ -22,6 +22,13 @@
       "welcomeBonusGiven": true,
       "createdAt": "2026-12-09T17:29:20.873Z",
       "history": [
+        {
+          "type": "deposit_approved",
+          "amount": 500,
+          "txNumber": "Ghkl",
+          "reqId": "DEP_1796837435324_5614956902",
+          "time": "2026-12-09T17:30:46.818Z"
+        },
         {
           "type": "deposit_request",
           "amount": 500,
@@ -36,6 +43,29 @@
           "time": "2026-12-09T17:29:20.873Z"
         }
       ]
+    },
+    "7379955498": {
+      "id": "7379955498",
+      "firstName": "Dani",
+      "username": "Daniel12e",
+      "main": 0,
+      "bonus": 10,
+      "dep": 0,
+      "withd": 0,
+      "winsCount": 0,
+      "totalWon": 0,
+      "status": "active",
+      "bonusClaimed": true,
+      "welcomeBonusGiven": true,
+      "createdAt": "2026-12-09T17:30:46.817Z",
+      "history": [
+        {
+          "type": "welcome_bonus",
+          "amount": 10,
+          "note": "የጀማሪ ቦነስ (አንድ ጊዜ ብቻ)",
+          "time": "2026-12-09T17:30:46.817Z"
+        }
+      ]
     }
   },
   "requests": {
@@ -47,13 +77,17 @@
       "amount": 500,
       "txNumber": "Ghkl",
       "photoUrl": "/uploads/DEP_1796837435324_5614956902.jpg",
-      "status": "pending",
+      "status": "approved",
       "createdAt": "2026-12-09T17:30:35.799Z"
     }
   },
   "claimedBonusUsers": {
     "5614956902": {
       "claimedAt": "2026-12-09T17:29:20.873Z",
+      "amount": 10
+    },
+    "7379955498": {
+      "claimedAt": "2026-12-09T17:30:46.817Z",
       "amount": 10
     }
   }
