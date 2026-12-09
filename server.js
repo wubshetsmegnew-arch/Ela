@@ -94,6 +94,7 @@ const storage = initStorage({
 const store = storage.store;
 const saveStore = storage.saveStore;
 
+// Online users map: userId -> { id, name, username, socketCount, lastSeen }
 const onlineUsersMap = new Map();
 
 function markUserOnline(userId, info = {}, socketId = null) {
@@ -629,7 +630,7 @@ async function finalizeWinners(foundWinners) {
   });
 
   nextRoundTimer = setTimeout(() => {
-    startLobby();
+    if (gameState.phase === 'FINISHED') startLobby();
   }, winSeconds * 1000);
 }
 
@@ -661,6 +662,52 @@ function evaluateWinners() {
   if (foundWinners.length > 0) {
     finalizeWinners(foundWinners);
   }
+}
+
+function drawNextBall() {
+  if (gameState.phase !== 'PLAYING') {
+    clearAllGameTimers();
+    return;
+  }
+
+  if (gameState.availableNumbers.length === 0) {
+    clearAllGameTimers();
+    gameState.phase = 'FINISHED';
+    io.emit('game:win', {
+      gid: gameState.gameId,
+      gcode: gameState.gameCode,
+      winners: [],
+      prize: 0,
+      pool: gameState.prizePool,
+      called: [...gameState.calledNumbers],
+      t: 6,
+      message: 'All 75 numbers called with no winner.'
+    });
+    nextRoundTimer = setTimeout(() => {
+      if (gameState.phase === 'FINISHED') startLobby();
+    }, 6000);
+    return;
+  }
+
+  const nextNumber = gameState.availableNumbers.shift();
+  gameState.calledNumbers.push(nextNumber);
+
+  for (const [uid, boardMap] of Object.entries(gameState.playerMarks)) {
+    if (gameState.playerAuto[uid] !== false) {
+      for (const mSet of Object.values(boardMap)) {
+        mSet.add(nextNumber);
+      }
+    }
+  }
+
+  io.emit('game:call', {
+    n: nextNumber,
+    called: [...gameState.calledNumbers],
+    gid: gameState.gameId,
+    gcode: gameState.gameCode
+  });
+
+  evaluateWinners();
 }
 
 function startDrawing() {
@@ -697,49 +744,13 @@ function startDrawing() {
     io.emit('game:start', startPayload);
     io.emit('room:state', startPayload);
 
-    drawTimer = setInterval(() => {
-      if (gameState.phase !== 'PLAYING') {
-        clearAllGameTimers();
-        return;
-      }
+    drawNextBall();
 
-      if (gameState.availableNumbers.length === 0) {
-        clearAllGameTimers();
-        gameState.phase = 'FINISHED';
-        io.emit('game:win', {
-          gid: gameState.gameId,
-          gcode: gameState.gameCode,
-          winners: [],
-          prize: 0,
-          pool: gameState.prizePool,
-          called: [...gameState.calledNumbers],
-          t: 6,
-          message: 'All 75 numbers called with no winner.'
-        });
-        nextRoundTimer = setTimeout(() => startLobby(), 6000);
-        return;
-      }
-
-      const nextNumber = gameState.availableNumbers.shift();
-      gameState.calledNumbers.push(nextNumber);
-
-      for (const [uid, boardMap] of Object.entries(gameState.playerMarks)) {
-        if (gameState.playerAuto[uid] !== false) {
-          for (const mSet of Object.values(boardMap)) {
-            mSet.add(nextNumber);
-          }
-        }
-      }
-
-      io.emit('game:call', {
-        n: nextNumber,
-        called: [...gameState.calledNumbers],
-        gid: gameState.gameId,
-        gcode: gameState.gameCode
-      });
-
-      evaluateWinners();
-    }, CALL_INTERVAL_MS);
+    if (gameState.phase === 'PLAYING') {
+      drawTimer = setInterval(() => {
+        drawNextBall();
+      }, CALL_INTERVAL_MS);
+    }
   } catch (err) {
     console.error('startDrawing error:', err);
     startLobby();
