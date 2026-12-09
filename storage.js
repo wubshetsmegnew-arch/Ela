@@ -3,9 +3,19 @@ const path = require('path');
 
 // GitHub Free Cloud Backup (Render ሲጠፋና ሲነሳ ዳታ እንዳይጠፋ)
 const GITHUB_TOKEN = (process.env.GITHUB_TOKEN || '').trim();
-const GITHUB_REPO = (process.env.GITHUB_REPO || 'wubshetmegnew-arch/Ela').trim();
-const GITHUB_BRANCH = (process.env.GITHUB_BRANCH || 'main').trim();
+const GITHUB_REPO = (process.env.GITHUB_REPO || 'wubshetmegnew-arch/Ela')
+  .trim()
+  .replace(/^\/+|\/+$/g, '');
+const GITHUB_BRANCH = (process.env.GITHUB_BRANCH || 'main').trim() || 'main';
 const REMOTE_PATH = 'data/store.json';
+
+function encodeRepoPath(repoPath) {
+  return String(repoPath || '')
+    .replace(/^\/+|\/+$/g, '')
+    .split('/')
+    .map((part) => encodeURIComponent(part))
+    .join('/');
+}
 
 function initStorage({ storageDir, defaultStore, onAfterLoad, onAfterSave }) {
   fs.mkdirSync(storageDir, { recursive: true });
@@ -60,7 +70,8 @@ function initStorage({ storageDir, defaultStore, onAfterLoad, onAfterSave }) {
 
   async function fetchRepoFileJson(repoPath) {
     if (!GITHUB_TOKEN || !GITHUB_REPO) return null;
-    const url = `https://api.github.com/repos/${GITHUB_REPO}/contents/${repoPath}?ref=${encodeURIComponent(GITHUB_BRANCH)}`;
+    const encodedPath = encodeRepoPath(repoPath);
+    const url = `https://api.github.com/repos/${GITHUB_REPO}/contents/${encodedPath}?ref=${encodeURIComponent(GITHUB_BRANCH)}`;
     const res = await fetch(url, { headers: githubHeaders() });
 
     if (res.status === 404) {
@@ -99,7 +110,8 @@ function initStorage({ storageDir, defaultStore, onAfterLoad, onAfterSave }) {
       return;
     }
 
-    const url = `https://api.github.com/repos/${GITHUB_REPO}/contents/${REMOTE_PATH}`;
+    const encodedPath = encodeRepoPath(REMOTE_PATH);
+    const url = `https://api.github.com/repos/${GITHUB_REPO}/contents/${encodedPath}`;
     const body = {
       message: `sync store ${new Date().toISOString()}`,
       content: Buffer.from(snapshotStr, 'utf8').toString('base64'),
