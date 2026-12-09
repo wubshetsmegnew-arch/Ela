@@ -94,7 +94,6 @@ const storage = initStorage({
 const store = storage.store;
 const saveStore = storage.saveStore;
 
-// Online users map: userId -> { id, name, username, socketCount, lastSeen }
 const onlineUsersMap = new Map();
 
 function markUserOnline(userId, info = {}, socketId = null) {
@@ -442,6 +441,21 @@ let lobbyTimer = null;
 let drawTimer = null;
 let nextRoundTimer = null;
 
+function clearAllGameTimers() {
+  if (lobbyTimer) {
+    clearInterval(lobbyTimer);
+    lobbyTimer = null;
+  }
+  if (drawTimer) {
+    clearInterval(drawTimer);
+    drawTimer = null;
+  }
+  if (nextRoundTimer) {
+    clearTimeout(nextRoundTimer);
+    nextRoundTimer = null;
+  }
+}
+
 function mapPhaseForClient(phase) {
   if (phase === 'LOBBY') return 'lobby';
   if (phase === 'PLAYING') return 'play';
@@ -566,9 +580,7 @@ async function finalizeWinners(foundWinners) {
     return;
   }
 
-  clearInterval(drawTimer);
-  drawTimer = null;
-  clearTimeout(nextRoundTimer);
+  clearAllGameTimers();
   gameState.phase = 'FINISHED';
 
   const totalPrize = calculatePrizePool();
@@ -652,90 +664,90 @@ function evaluateWinners() {
 }
 
 function startDrawing() {
-  clearInterval(lobbyTimer);
-  clearInterval(drawTimer);
-  clearTimeout(nextRoundTimer);
-  lobbyTimer = null;
-  drawTimer = null;
-  nextRoundTimer = null;
+  try {
+    clearAllGameTimers();
 
-  gameState.phase = 'PLAYING';
-  gameState.winners = [];
-  gameState.prizePool = calculatePrizePool();
-  gameState.playerMarks = {};
-  resetPool();
+    gameState.phase = 'PLAYING';
+    gameState.countdown = 0;
+    gameState.winners = [];
+    gameState.prizePool = calculatePrizePool();
+    gameState.playerMarks = {};
+    resetPool();
 
-  for (const [boardId, info] of gameState.takenBoards.entries()) {
-    const uid = String(info.userId || info.socketId);
-    if (gameState.playerAuto[uid] === undefined) {
-      gameState.playerAuto[uid] = true;
-    }
-    if (!gameState.playerMarks[uid]) gameState.playerMarks[uid] = {};
-    gameState.playerMarks[uid][boardId] = new Set([0]);
-  }
-
-  io.emit('game:start', {
-    gid: gameState.gameId,
-    gcode: gameState.gameCode,
-    pool: gameState.prizePool,
-    cards: getCardsMap(),
-    players: new Set([...gameState.takenBoards.values()].map((b) => b.userId || b.socketId)).size
-  });
-
-  drawTimer = setInterval(() => {
-    if (gameState.phase !== 'PLAYING') {
-      clearInterval(drawTimer);
-      drawTimer = null;
-      return;
+    for (const [boardId, info] of gameState.takenBoards.entries()) {
+      const uid = String(info.userId || info.socketId);
+      if (gameState.playerAuto[uid] === undefined) {
+        gameState.playerAuto[uid] = true;
+      }
+      if (!gameState.playerMarks[uid]) gameState.playerMarks[uid] = {};
+      gameState.playerMarks[uid][boardId] = new Set([0]);
     }
 
-    if (gameState.availableNumbers.length === 0) {
-      clearInterval(drawTimer);
-      drawTimer = null;
-      gameState.phase = 'FINISHED';
-      io.emit('game:win', {
-        gid: gameState.gameId,
-        gcode: gameState.gameCode,
-        winners: [],
-        prize: 0,
-        pool: gameState.prizePool,
-        called: [...gameState.calledNumbers],
-        t: 6,
-        message: 'All 75 numbers called with no winner.'
-      });
-      nextRoundTimer = setTimeout(() => startLobby(), 6000);
-      return;
-    }
+    const startPayload = {
+      phase: 'play',
+      gid: gameState.gameId,
+      gcode: gameState.gameCode,
+      pool: gameState.prizePool,
+      cards: getCardsMap(),
+      booked: getBookedMap(),
+      called: [],
+      players: new Set([...gameState.takenBoards.values()].map((b) => b.userId || b.socketId)).size
+    };
 
-    const nextNumber = gameState.availableNumbers.shift();
-    gameState.calledNumbers.push(nextNumber);
+    io.emit('game:start', startPayload);
+    io.emit('room:state', startPayload);
 
-    for (const [uid, boardMap] of Object.entries(gameState.playerMarks)) {
-      if (gameState.playerAuto[uid] !== false) {
-        for (const mSet of Object.values(boardMap)) {
-          mSet.add(nextNumber);
+    drawTimer = setInterval(() => {
+      if (gameState.phase !== 'PLAYING') {
+        clearAllGameTimers();
+        return;
+      }
+
+      if (gameState.availableNumbers.length === 0) {
+        clearAllGameTimers();
+        gameState.phase = 'FINISHED';
+        io.emit('game:win', {
+          gid: gameState.gameId,
+          gcode: gameState.gameCode,
+          winners: [],
+          prize: 0,
+          pool: gameState.prizePool,
+          called: [...gameState.calledNumbers],
+          t: 6,
+          message: 'All 75 numbers called with no winner.'
+        });
+        nextRoundTimer = setTimeout(() => startLobby(), 6000);
+        return;
+      }
+
+      const nextNumber = gameState.availableNumbers.shift();
+      gameState.calledNumbers.push(nextNumber);
+
+      for (const [uid, boardMap] of Object.entries(gameState.playerMarks)) {
+        if (gameState.playerAuto[uid] !== false) {
+          for (const mSet of Object.values(boardMap)) {
+            mSet.add(nextNumber);
+          }
         }
       }
-    }
 
-    io.emit('game:call', {
-      n: nextNumber,
-      called: [...gameState.calledNumbers],
-      gid: gameState.gameId,
-      gcode: gameState.gameCode
-    });
+      io.emit('game:call', {
+        n: nextNumber,
+        called: [...gameState.calledNumbers],
+        gid: gameState.gameId,
+        gcode: gameState.gameCode
+      });
 
-    evaluateWinners();
-  }, CALL_INTERVAL_MS);
+      evaluateWinners();
+    }, CALL_INTERVAL_MS);
+  } catch (err) {
+    console.error('startDrawing error:', err);
+    startLobby();
+  }
 }
 
 function startLobby() {
-  clearInterval(lobbyTimer);
-  clearInterval(drawTimer);
-  clearTimeout(nextRoundTimer);
-  lobbyTimer = null;
-  drawTimer = null;
-  nextRoundTimer = null;
+  clearAllGameTimers();
 
   gameState.phase = 'LOBBY';
   gameState.countdown = LOBBY_SECONDS;
@@ -754,7 +766,19 @@ function startLobby() {
   }
 
   lobbyTimer = setInterval(() => {
+    if (gameState.phase !== 'LOBBY') {
+      clearAllGameTimers();
+      return;
+    }
+
     gameState.countdown -= 1;
+    if (gameState.countdown <= 0) {
+      gameState.countdown = 0;
+      clearAllGameTimers();
+      startDrawing();
+      return;
+    }
+
     io.emit('room:state', {
       phase: 'lobby',
       t: gameState.countdown,
@@ -767,12 +791,6 @@ function startLobby() {
       pool: calculatePrizePool(),
       players: new Set([...gameState.takenBoards.values()].map((b) => b.userId || b.socketId)).size
     });
-
-    if (gameState.countdown <= 0) {
-      clearInterval(lobbyTimer);
-      lobbyTimer = null;
-      startDrawing();
-    }
   }, 1000);
 }
 
@@ -2096,12 +2114,7 @@ app.post('/api/studio/game-control', requireStudioPin, (req, res) => {
   } else if (action === 'play_now') {
     startDrawing();
   } else if (action === 'pause') {
-    clearInterval(lobbyTimer);
-    clearInterval(drawTimer);
-    clearTimeout(nextRoundTimer);
-    lobbyTimer = null;
-    drawTimer = null;
-    nextRoundTimer = null;
+    clearAllGameTimers();
     gameState.phase = 'PAUSED';
   }
   res.json({
