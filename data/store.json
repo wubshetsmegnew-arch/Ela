@@ -1,0 +1,41 @@
+{
+  "settings": {
+    "telebirr": "09XXXXXXXX (ስም ያስገቡ)",
+    "cbe": "1000XXXXXXXXX (ስም ያስገቡ)",
+    "welcomeBonus": 10,
+    "minDeposit": 20,
+    "minWithdraw": 50
+  },
+  "users": {
+    "5614956902": {
+      "id": "5614956902",
+      "firstName": "Ela",
+      "username": "lijelias12",
+      "main": 0,
+      "bonus": 10,
+      "dep": 0,
+      "withd": 0,
+      "winsCount": 0,
+      "totalWon": 0,
+      "status": "active",
+      "bonusClaimed": true,
+      "welcomeBonusGiven": true,
+      "createdAt": "2026-12-09T17:29:20.873Z",
+      "history": [
+        {
+          "type": "welcome_bonus",
+          "amount": 10,
+          "note": "የጀማሪ ቦነስ (አንድ ጊዜ ብቻ)",
+          "time": "2026-12-09T17:29:20.873Z"
+        }
+      ]
+    }
+  },
+  "requests": {},
+  "claimedBonusUsers": {
+    "5614956902": {
+      "claimedAt": "2026-12-09T17:29:20.873Z",
+      "amount": 10
+    }
+  }
+}
