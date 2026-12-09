@@ -441,6 +441,7 @@ let gameState = {
 let lobbyTimer = null;
 let drawTimer = null;
 let nextRoundTimer = null;
+let isDrawingTick = false;
 
 function clearAllGameTimers() {
   if (lobbyTimer) {
@@ -455,6 +456,7 @@ function clearAllGameTimers() {
     clearTimeout(nextRoundTimer);
     nextRoundTimer = null;
   }
+  isDrawingTick = false;
 }
 
 function mapPhaseForClient(phase) {
@@ -493,8 +495,14 @@ function getCardsMap() {
 }
 
 function calculatePrizePool() {
-  const totalPot = gameState.takenBoards.size * gameState.stake;
+  const totalPot = gameState.takenBoards.size * Number(gameState.stake || 10);
   return Number((totalPot * (1 - HOUSE_COMMISSION)).toFixed(2));
+}
+
+function syncPrizePool() {
+  const currentPool = calculatePrizePool();
+  gameState.prizePool = currentPool;
+  return currentPool;
 }
 
 function getWinningCells(grid, calledSet, markedSet = null) {
@@ -558,6 +566,7 @@ function emitRoomStateToSocket(socket) {
     }
   }
   getWallet(key);
+  const pool = syncPrizePool();
 
   socket.emit('room:state', {
     phase: mapPhaseForClient(gameState.phase),
@@ -567,10 +576,11 @@ function emitRoomStateToSocket(socket) {
     booked: getBookedMap(),
     mine,
     cards: getCardsMap(),
-    called: gameState.calledNumbers,
+    called: [...gameState.calledNumbers],
     gid: gameState.gameId,
     gcode: gameState.gameCode,
-    pool: calculatePrizePool(),
+    pool,
+    derash: pool,
     players: new Set([...gameState.takenBoards.values()].map((b) => b.userId || b.socketId)).size
   });
   emitWalletToUser(key, socket);
@@ -584,7 +594,7 @@ async function finalizeWinners(foundWinners) {
   clearAllGameTimers();
   gameState.phase = 'FINISHED';
 
-  const totalPrize = calculatePrizePool();
+  const totalPrize = syncPrizePool();
   const splitAmount = Number((totalPrize / foundWinners.length).toFixed(2));
   const winSeconds = 8;
   gameState.countdown = winSeconds;
@@ -625,6 +635,7 @@ async function finalizeWinners(foundWinners) {
     cards: getCardsMap(),
     prize: splitAmount,
     pool: totalPrize,
+    derash: totalPrize,
     called: [...gameState.calledNumbers],
     t: winSeconds
   });
@@ -660,54 +671,72 @@ function evaluateWinners() {
   }
 
   if (foundWinners.length > 0) {
-    finalizeWinners(foundWinners);
+    finalizeWinners(foundWinners).catch((err) => {
+      console.error('finalizeWinners error:', err);
+    });
   }
 }
 
 function drawNextBall() {
-  if (gameState.phase !== 'PLAYING') {
-    clearAllGameTimers();
-    return;
-  }
+  if (isDrawingTick) return;
+  isDrawingTick = true;
 
-  if (gameState.availableNumbers.length === 0) {
-    clearAllGameTimers();
-    gameState.phase = 'FINISHED';
-    io.emit('game:win', {
-      gid: gameState.gameId,
-      gcode: gameState.gameCode,
-      winners: [],
-      prize: 0,
-      pool: gameState.prizePool,
-      called: [...gameState.calledNumbers],
-      t: 6,
-      message: 'All 75 numbers called with no winner.'
-    });
-    nextRoundTimer = setTimeout(() => {
-      if (gameState.phase === 'FINISHED') startLobby();
-    }, 6000);
-    return;
-  }
+  try {
+    if (gameState.phase !== 'PLAYING') {
+      clearAllGameTimers();
+      return;
+    }
 
-  const nextNumber = gameState.availableNumbers.shift();
-  gameState.calledNumbers.push(nextNumber);
+    const pool = syncPrizePool();
 
-  for (const [uid, boardMap] of Object.entries(gameState.playerMarks)) {
-    if (gameState.playerAuto[uid] !== false) {
-      for (const mSet of Object.values(boardMap)) {
-        mSet.add(nextNumber);
+    if (gameState.availableNumbers.length === 0) {
+      clearAllGameTimers();
+      gameState.phase = 'FINISHED';
+      io.emit('game:win', {
+        gid: gameState.gameId,
+        gcode: gameState.gameCode,
+        winners: [],
+        prize: 0,
+        pool,
+        derash: pool,
+        called: [...gameState.calledNumbers],
+        t: 6,
+        message: 'All 75 numbers called with no winner.'
+      });
+      nextRoundTimer = setTimeout(() => {
+        if (gameState.phase === 'FINISHED') startLobby();
+      }, 6000);
+      return;
+    }
+
+    const nextNumber = Number(gameState.availableNumbers.shift());
+    gameState.calledNumbers.push(nextNumber);
+
+    for (const [uid, boardMap] of Object.entries(gameState.playerMarks)) {
+      if (gameState.playerAuto[uid] !== false && boardMap && typeof boardMap === 'object') {
+        for (const mSet of Object.values(boardMap)) {
+          if (mSet && typeof mSet.add === 'function') {
+            mSet.add(nextNumber);
+          }
+        }
       }
     }
+
+    io.emit('game:call', {
+      n: nextNumber,
+      called: [...gameState.calledNumbers],
+      gid: gameState.gameId,
+      gcode: gameState.gameCode,
+      pool,
+      derash: pool
+    });
+
+    evaluateWinners();
+  } catch (err) {
+    console.error('drawNextBall error:', err);
+  } finally {
+    isDrawingTick = false;
   }
-
-  io.emit('game:call', {
-    n: nextNumber,
-    called: [...gameState.calledNumbers],
-    gid: gameState.gameId,
-    gcode: gameState.gameCode
-  });
-
-  evaluateWinners();
 }
 
 function startDrawing() {
@@ -717,7 +746,7 @@ function startDrawing() {
     gameState.phase = 'PLAYING';
     gameState.countdown = 0;
     gameState.winners = [];
-    gameState.prizePool = calculatePrizePool();
+    const pool = syncPrizePool();
     gameState.playerMarks = {};
     resetPool();
 
@@ -734,7 +763,8 @@ function startDrawing() {
       phase: 'play',
       gid: gameState.gameId,
       gcode: gameState.gameCode,
-      pool: gameState.prizePool,
+      pool,
+      derash: pool,
       cards: getCardsMap(),
       booked: getBookedMap(),
       called: [],
@@ -746,7 +776,7 @@ function startDrawing() {
 
     drawNextBall();
 
-    if (gameState.phase === 'PLAYING') {
+    if (gameState.phase === 'PLAYING' && !drawTimer) {
       drawTimer = setInterval(() => {
         drawNextBall();
       }, CALL_INTERVAL_MS);
@@ -790,6 +820,7 @@ function startLobby() {
       return;
     }
 
+    const pool = syncPrizePool();
     io.emit('room:state', {
       phase: 'lobby',
       t: gameState.countdown,
@@ -799,7 +830,8 @@ function startLobby() {
       called: [],
       gid: gameState.gameId,
       gcode: gameState.gameCode,
-      pool: calculatePrizePool(),
+      pool,
+      derash: pool,
       players: new Set([...gameState.takenBoards.values()].map((b) => b.userId || b.socketId)).size
     });
   }, 1000);
@@ -2226,16 +2258,18 @@ io.on('connection', (socket) => {
     }
 
     if (changed) {
+      const pool = syncPrizePool();
       io.emit('room:state', {
         phase: mapPhaseForClient(gameState.phase),
         t: gameState.countdown,
         stake: gameState.stake,
         rn: gameState.roundNumber,
         booked: getBookedMap(),
-        called: gameState.calledNumbers,
+        called: [...gameState.calledNumbers],
         gid: gameState.gameId,
         gcode: gameState.gameCode,
-        pool: calculatePrizePool(),
+        pool,
+        derash: pool,
         players: new Set([...gameState.takenBoards.values()].map((b) => b.socketId)).size
       });
     }
@@ -2292,13 +2326,16 @@ io.on('connection', (socket) => {
       username,
       paidInfo
     });
+    syncPrizePool();
     await saveStore();
 
     io.emit('board:taken', {
       board: boardId,
       userId,
       username,
-      booked: getBookedMap()
+      booked: getBookedMap(),
+      pool: gameState.prizePool,
+      derash: gameState.prizePool
     });
 
     socket.emit('board:picked', {
@@ -2322,11 +2359,14 @@ io.on('connection', (socket) => {
       const user = getOrCreateUser(uid, { firstName: entry.username });
       refundStake(user, entry.paidInfo);
       gameState.takenBoards.delete(boardId);
+      syncPrizePool();
       await saveStore();
 
       io.emit('board:released', {
         board: boardId,
-        booked: getBookedMap()
+        booked: getBookedMap(),
+        pool: gameState.prizePool,
+        derash: gameState.prizePool
       });
       emitWalletToUser(uid, socket);
     }
@@ -2390,7 +2430,9 @@ io.on('connection', (socket) => {
           pattern: winInfo.pattern,
           line: winInfo.line
         }
-      ]);
+      ]).catch((err) => {
+        console.error('finalizeWinners claim error:', err);
+      });
     }
   });
 
@@ -2574,6 +2616,7 @@ io.on('connection', (socket) => {
       }
     }
     if (changed) {
+      const pool = syncPrizePool();
       await saveStore();
       if (gameState.phase === 'LOBBY') {
         io.emit('room:state', {
@@ -2585,7 +2628,8 @@ io.on('connection', (socket) => {
           called: [],
           gid: gameState.gameId,
           gcode: gameState.gameCode,
-          pool: calculatePrizePool(),
+          pool,
+          derash: pool,
           players: new Set([...gameState.takenBoards.values()].map((b) => b.socketId)).size
         });
       }
