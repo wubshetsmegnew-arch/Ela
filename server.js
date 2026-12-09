@@ -2,7 +2,6 @@ const express = require('express');
 const http = require('http');
 const https = require('https');
 const dns = require('dns');
-
 const fs = require('fs');
 const path = require('path');
 const { Server } = require('socket.io');
@@ -44,8 +43,8 @@ const SUPPORT_USER_ID = String(process.env.SUPPORT_USER_ID || ADMIN_ID).trim();
 const SUPPORT_USERNAME = String(process.env.SUPPORT_USERNAME || SUPPORT_USER_ID).trim();
 
 const HOUSE_COMMISSION = 0.20;
-const LOBBY_SECONDS = 30;
-const CALL_INTERVAL_MS = 2500;
+const LOBBY_SECONDS = 20;
+const CALL_INTERVAL_MS = 1700;
 const TOTAL_BOARDS = 600;
 
 const storage = initStorage({
@@ -94,7 +93,6 @@ const storage = initStorage({
 const store = storage.store;
 const saveStore = storage.saveStore;
 
-// Online users map: userId -> { id, name, username, socketCount, lastSeen }
 const onlineUsersMap = new Map();
 
 function markUserOnline(userId, info = {}, socketId = null) {
@@ -441,14 +439,16 @@ let gameState = {
 let lobbyTimer = null;
 let drawTimer = null;
 let nextRoundTimer = null;
-let isDrawingTick = false;
+let roundToken = 0;
 
 function clearAllGameTimers() {
+  roundToken += 1;
   if (lobbyTimer) {
     clearInterval(lobbyTimer);
     lobbyTimer = null;
   }
   if (drawTimer) {
+    clearTimeout(drawTimer);
     clearInterval(drawTimer);
     drawTimer = null;
   }
@@ -456,7 +456,6 @@ function clearAllGameTimers() {
     clearTimeout(nextRoundTimer);
     nextRoundTimer = null;
   }
-  isDrawingTick = false;
 }
 
 function mapPhaseForClient(phase) {
@@ -596,7 +595,7 @@ async function finalizeWinners(foundWinners) {
 
   const totalPrize = syncPrizePool();
   const splitAmount = Number((totalPrize / foundWinners.length).toFixed(2));
-  const winSeconds = 8;
+  const winSeconds = 7;
   gameState.countdown = winSeconds;
 
   const winnersPayload = foundWinners.map((w) => ({
@@ -677,16 +676,21 @@ function evaluateWinners() {
   }
 }
 
-function drawNextBall() {
-  if (isDrawingTick) return;
-  isDrawingTick = true;
+function scheduleNextCall(activeToken) {
+  if (activeToken !== roundToken || gameState.phase !== 'PLAYING') return;
+  if (drawTimer) clearTimeout(drawTimer);
+  drawTimer = setTimeout(() => {
+    if (activeToken !== roundToken || gameState.phase !== 'PLAYING') return;
+    drawNextBall(activeToken);
+  }, CALL_INTERVAL_MS);
+}
+
+function drawNextBall(activeToken = roundToken) {
+  if (activeToken !== roundToken || gameState.phase !== 'PLAYING') {
+    return;
+  }
 
   try {
-    if (gameState.phase !== 'PLAYING') {
-      clearAllGameTimers();
-      return;
-    }
-
     const pool = syncPrizePool();
 
     if (gameState.availableNumbers.length === 0) {
@@ -700,12 +704,12 @@ function drawNextBall() {
         pool,
         derash: pool,
         called: [...gameState.calledNumbers],
-        t: 6,
+        t: 5,
         message: 'All 75 numbers called with no winner.'
       });
       nextRoundTimer = setTimeout(() => {
         if (gameState.phase === 'FINISHED') startLobby();
-      }, 6000);
+      }, 5000);
       return;
     }
 
@@ -732,16 +736,22 @@ function drawNextBall() {
     });
 
     evaluateWinners();
+
+    if (activeToken === roundToken && gameState.phase === 'PLAYING') {
+      scheduleNextCall(activeToken);
+    }
   } catch (err) {
     console.error('drawNextBall error:', err);
-  } finally {
-    isDrawingTick = false;
+    if (activeToken === roundToken && gameState.phase === 'PLAYING') {
+      scheduleNextCall(activeToken);
+    }
   }
 }
 
 function startDrawing() {
   try {
     clearAllGameTimers();
+    const activeToken = roundToken;
 
     gameState.phase = 'PLAYING';
     gameState.countdown = 0;
@@ -774,13 +784,7 @@ function startDrawing() {
     io.emit('game:start', startPayload);
     io.emit('room:state', startPayload);
 
-    drawNextBall();
-
-    if (gameState.phase === 'PLAYING' && !drawTimer) {
-      drawTimer = setInterval(() => {
-        drawNextBall();
-      }, CALL_INTERVAL_MS);
-    }
+    drawNextBall(activeToken);
   } catch (err) {
     console.error('startDrawing error:', err);
     startLobby();
@@ -789,6 +793,7 @@ function startDrawing() {
 
 function startLobby() {
   clearAllGameTimers();
+  const activeToken = roundToken;
 
   gameState.phase = 'LOBBY';
   gameState.countdown = LOBBY_SECONDS;
@@ -807,7 +812,7 @@ function startLobby() {
   }
 
   lobbyTimer = setInterval(() => {
-    if (gameState.phase !== 'LOBBY') {
+    if (activeToken !== roundToken || gameState.phase !== 'LOBBY') {
       clearAllGameTimers();
       return;
     }
@@ -815,7 +820,6 @@ function startLobby() {
     gameState.countdown -= 1;
     if (gameState.countdown <= 0) {
       gameState.countdown = 0;
-      clearAllGameTimers();
       startDrawing();
       return;
     }
@@ -2293,6 +2297,13 @@ io.on('connection', (socket) => {
 
     if (gameState.phase !== 'LOBBY') {
       socket.emit('board:rejected', { board: boardId, reason: 'in_progress' });
+      return;
+    }
+
+    const alreadyPickedByUser = [...gameState.takenBoards.entries()].some(
+      ([bId, b]) => Number(bId) === boardId && (b.socketId === socket.id || String(b.userId) === String(userId))
+    );
+    if (alreadyPickedByUser) {
       return;
     }
 
