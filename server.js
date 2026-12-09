@@ -486,8 +486,9 @@ function getWinningCells(grid, calledSet, markedSet = null) {
   const isMarked = (r, c) => {
     const val = grid[r][c];
     if (val === 'FREE' || val === 0) return true;
-    if (!calledSet.has(val)) return false;
-    if (markedSet && markedSet.size > 0) return markedSet.has(val);
+    const numVal = Number(val);
+    if (!calledSet.has(numVal)) return false;
+    if (markedSet && markedSet.size > 1) return markedSet.has(numVal);
     return true;
   };
 
@@ -622,7 +623,7 @@ async function finalizeWinners(foundWinners) {
 
 function evaluateWinners() {
   if (gameState.phase !== 'PLAYING') return;
-  const calledSet = new Set(gameState.calledNumbers);
+  const calledSet = new Set(gameState.calledNumbers.map(Number));
   const foundWinners = [];
 
   for (const [boardId, player] of gameState.takenBoards.entries()) {
@@ -2322,7 +2323,7 @@ io.on('connection', (socket) => {
           if (!gameState.playerMarks[uid][boardId]) {
             gameState.playerMarks[uid][boardId] = new Set([0]);
           }
-          gameState.calledNumbers.forEach((n) => gameState.playerMarks[uid][boardId].add(n));
+          gameState.calledNumbers.forEach((n) => gameState.playerMarks[uid][boardId].add(Number(n)));
         }
       }
       evaluateWinners();
@@ -2335,8 +2336,8 @@ io.on('connection', (socket) => {
     const boardId = Number(payload.board);
     const num = Number(payload.n);
     const info = gameState.takenBoards.get(boardId);
-    if (!info || String(info.userId || info.socketId) !== uid) return;
-    if (!gameState.calledNumbers.includes(num)) return;
+    if (!info || (String(info.userId) !== uid && info.socketId !== socket.id)) return;
+    if (!gameState.calledNumbers.map(Number).includes(num)) return;
 
     if (!gameState.playerMarks[uid]) gameState.playerMarks[uid] = {};
     if (!gameState.playerMarks[uid][boardId]) gameState.playerMarks[uid][boardId] = new Set([0]);
@@ -2348,9 +2349,9 @@ io.on('connection', (socket) => {
     const uid = String((payload.user && payload.user.id) || getSocketKey(socket));
     const boardId = Number(payload.board);
     const info = gameState.takenBoards.get(boardId);
-    if (!info || String(info.userId || info.socketId) !== uid) return;
+    if (!info || (String(info.userId) !== uid && info.socketId !== socket.id)) return;
 
-    const calledSet = new Set(gameState.calledNumbers);
+    const calledSet = new Set(gameState.calledNumbers.map(Number));
     const mSet = (gameState.playerMarks[uid] && gameState.playerMarks[uid][boardId]) || calledSet;
     const winInfo = getWinningCells(info.board.grid, calledSet, mSet);
 
