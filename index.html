@@ -826,17 +826,21 @@
 
       function livePick(i) {
         if (S.phase !== 'lobby') return;
+        const b = +i;
         const rk = roomKey();
-        if (S.mine.includes(i)) {
-          S.mine = S.mine.filter((x) => x !== i);
-          delete S.booked[i]; delete S.paid[i]; delete S.marks[i]; delete S.claimed[i]; S.lowNeed = 0;
-          emit(EV.release, { room: rk, board: i });
-        } else if (!S.booked[i] && !S.paid[i] && S.mine.length < 2) {
+        if (S.mine.includes(b)) {
+          S.mine = S.mine.filter((x) => x !== b);
+          delete S.booked[b]; delete S.paid[b]; delete S.marks[b]; delete S.claimed[b]; S.lowNeed = 0;
+          emit(EV.release, { room: rk, board: b, user: ME });
+        } else if (!S.booked[b] && !S.paid[b] && S.mine.length < 2) {
           if (tot() < S.stake) { S.lowNeed = S.stake; render(1); return; }
-          S.lowNeed = 0; S.mine.push(i); S.booked[i] = ME.name; S.paid[i] = 1;
-          S.marks[i] = new Set([0]);
-          delete S.claimed[i];
-          emit(EV.pick, { room: rk, board: i, user: ME });
+          S.lowNeed = 0;
+          if (!S.mine.includes(b)) S.mine.push(b);
+          S.booked[b] = ME.name;
+          S.paid[b] = 1;
+          S.marks[b] = new Set([0]);
+          delete S.claimed[b];
+          emit(EV.pick, { room: rk, board: b, user: ME });
         }
       }
 
@@ -991,8 +995,16 @@
         if (d.t != null) S.t = d.t;
         if (d.stake) S.stake = +d.stake;
         if (d.booked) S.booked = d.booked;
-        if (d.mine) S.mine = d.mine.map(Number);
-        if (d.paid) S.paid = d.paid;
+
+        // Only overwrite S.mine when server explicitly sends an array (and don't wipe local picks in lobby with empty array)
+        if (Array.isArray(d.mine)) {
+          if (d.mine.length > 0 || S.phase !== 'lobby') {
+            S.mine = d.mine.map(Number);
+          }
+        }
+        if (d.paid && typeof d.paid === 'object') {
+          S.paid = Object.assign({}, S.paid, d.paid);
+        }
 
         if (Array.isArray(d.called)) {
           const incomingCalled = d.called.map(Number);
@@ -1015,8 +1027,8 @@
         S.mine.forEach((id) => { if (S.paid[id] == null) S.paid[id] = 1; });
 
         if (S.phase === 'lobby') {
-          resetRoundBoardState(d.mine !== undefined);
-          if (prev !== 'lobby') { S.played = null; S.holdUntil = 0; if (d.mine === undefined) { S.mine = []; S.paid = {}; } }
+          resetRoundBoardState(true);
+          if (prev !== 'lobby') { S.played = null; S.holdUntil = 0; }
         } else if (S.phase === 'play') {
           initMarks();
         }
@@ -1084,13 +1096,19 @@
         });
         socket.on(EV.state, (d) => { applyState(d); render(1); });
         socket.on(EV.taken, (d) => {
-          S.booked[d.board] = d.username || d.name || 'Player';
+          const b = +d.board;
+          S.booked[b] = d.username || d.name || 'Player';
+          if (d.userId != null && String(d.userId) === String(ME.id) && !S.mine.includes(b) && S.mine.length < 2) {
+            S.mine.push(b);
+            S.paid[b] = 1;
+          }
           const p = d.derash != null ? d.derash : d.pool;
           if (p != null && Number.isFinite(Number(p))) S.pool = Number(p);
           render(1);
         });
         socket.on(EV.freed, (d) => {
-          if (!S.mine.includes(+d.board)) delete S.booked[d.board];
+          const b = +d.board;
+          if (!S.mine.includes(b)) delete S.booked[b];
           const p = d.derash != null ? d.derash : d.pool;
           if (p != null && Number.isFinite(Number(p))) S.pool = Number(p);
           render(1);
