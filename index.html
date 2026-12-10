@@ -110,6 +110,7 @@
       const $ = (s) => document.querySelector(s);
       const ltr = (n) => L[Math.floor((n - 1) / 15)];
       const ADMIN_IDS = ['7379955498'];
+      const CALL_STEP_MS = 1500;
 
       function rng(a) {
         return function () {
@@ -191,6 +192,7 @@
         stake: 10,
         gid: 1042,
         called: [],
+        callQueue: [],
         auto: true,
         sound: true,
         tab: 'game',
@@ -220,7 +222,18 @@
       const fmt = (n) => 'Br ' + (+n || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
       const tot = () => Math.max(0, (+S.wallet || 0) + (+S.bonus || 0));
 
+      let callDrainTimer = null;
+
+      function clearCallQueue() {
+        S.callQueue = [];
+        if (callDrainTimer) {
+          clearTimeout(callDrainTimer);
+          callDrainTimer = null;
+        }
+      }
+
       function resetRoundBoardState(keepMine = false) {
+        clearCallQueue();
         S.marks = {};
         S.claimed = {};
         S.called = [];
@@ -947,6 +960,60 @@
         });
       }
 
+      function stepCalledNumber(n) {
+        const num = Number(n);
+        if (Number.isNaN(num) || num < 1 || num > 75) return;
+        if (!S.called.includes(num)) {
+          S.called.push(num);
+        }
+        initMarks();
+        if (S.auto) {
+          S.mine.forEach((rawId) => {
+            const id = +rawId;
+            if (!S.marks[id]) S.marks[id] = new Set([0]);
+            S.marks[id].add(num);
+          });
+        }
+        beep();
+        S.mine.forEach(liveBingo);
+        render(1);
+      }
+
+      function scheduleNextCallDrain() {
+        if (callDrainTimer || !S.callQueue.length) return;
+        callDrainTimer = setTimeout(() => {
+          callDrainTimer = null;
+          if (S.phase === 'win' || (S.holdUntil && Date.now() < S.holdUntil)) {
+            S.callQueue = [];
+            return;
+          }
+          const nextNum = S.callQueue.shift();
+          if (nextNum != null) {
+            stepCalledNumber(nextNum);
+          }
+          if (S.callQueue.length) {
+            scheduleNextCallDrain();
+          }
+        }, CALL_STEP_MS);
+      }
+
+      function enqueueCalledNumbers(nums) {
+        if (!Array.isArray(nums) || !nums.length) return;
+        const alreadyKnown = new Set([...S.called.map(Number), ...S.callQueue.map(Number)]);
+        nums.forEach((raw) => {
+          const n = Number(raw);
+          if (!Number.isNaN(n) && n >= 1 && n <= 75 && !alreadyKnown.has(n)) {
+            alreadyKnown.add(n);
+            S.callQueue.push(n);
+          }
+        });
+        if (!callDrainTimer && S.callQueue.length) {
+          const first = S.callQueue.shift();
+          if (first != null) stepCalledNumber(first);
+          if (S.callQueue.length) scheduleNextCallDrain();
+        }
+      }
+
       function endHold() {
         S.holdUntil = 0;
         const q = S.queued;
@@ -996,7 +1063,6 @@
         if (d.stake) S.stake = +d.stake;
         if (d.booked) S.booked = d.booked;
 
-        // Only overwrite S.mine when server explicitly sends an array (and don't wipe local picks in lobby with empty array)
         if (Array.isArray(d.mine)) {
           if (d.mine.length > 0 || S.phase !== 'lobby') {
             S.mine = d.mine.map(Number);
@@ -1009,11 +1075,13 @@
         if (Array.isArray(d.called)) {
           const incomingCalled = d.called.map(Number);
           if (isNewRound || d.phase === 'lobby' || incomingCalled.length === 0) {
+            clearCallQueue();
             S.called = incomingCalled;
-          } else if (prev === 'play' && incomingCalled.length < S.called.length) {
-            // Avoid regressing called list mid-round on stale room:state
-          } else {
-            S.called = incomingCalled;
+          } else if (S.called.length === 0 && incomingCalled.length > 0) {
+            enqueueCalledNumbers(incomingCalled);
+          } else if (incomingCalled.length >= S.called.length) {
+            const extra = incomingCalled.filter((n) => !S.called.includes(n));
+            if (extra.length) enqueueCalledNumbers(extra);
           }
         }
 
@@ -1038,6 +1106,7 @@
         if (!d || !Array.isArray(d.winners) || !d.winners.length) return;
         const holding = S.holdUntil && Date.now() < S.holdUntil && S.phase === 'win';
         if (holding && !(S.win && S.win.local && !local)) return;
+        clearCallQueue();
         setCards(d.cards);
         const called = (Array.isArray(d.called) && d.called.length ? d.called : [...S.called]).map(Number);
         const cs = new Set(called);
@@ -1143,25 +1212,14 @@
           if (S.phase === 'win' || (S.holdUntil && Date.now() < S.holdUntil)) return;
           const p = d && (d.derash != null ? d.derash : d.pool);
           if (p != null && Number.isFinite(Number(p))) S.pool = Number(p);
-          const nVal = d && d.n != null ? Number(d.n) : null;
-          let nextList = Array.isArray(d && d.called) ? d.called.map(Number) : [...S.called.map(Number)];
-          if (nVal != null && !Number.isNaN(nVal) && !nextList.includes(nVal)) {
-            nextList.push(nVal);
+          const list = [];
+          if (Array.isArray(d && d.called)) {
+            d.called.forEach((x) => list.push(Number(x)));
           }
-          S.called = nextList;
-          const latestNum = nVal != null && !Number.isNaN(nVal) ? nVal : nextList.at(-1);
-          initMarks();
-          if (S.auto) {
-            S.mine.forEach((rawId) => {
-              const id = +rawId;
-              if (!S.marks[id]) S.marks[id] = new Set([0]);
-              nextList.forEach((num) => S.marks[id].add(Number(num)));
-              if (latestNum != null && !Number.isNaN(latestNum)) S.marks[id].add(latestNum);
-            });
+          if (d && d.n != null) {
+            list.push(Number(d.n));
           }
-          beep();
-          S.mine.forEach(liveBingo);
-          render(1);
+          enqueueCalledNumbers(list);
         });
         socket.on(EV.win, (d) => {
           if (d && d.t) S.holdUntil = Date.now() + Number(d.t) * 1000;
