@@ -44,8 +44,9 @@ const SUPPORT_USERNAME = String(process.env.SUPPORT_USERNAME || SUPPORT_USER_ID)
 
 const HOUSE_COMMISSION = 0.20;
 const LOBBY_SECONDS = 20;
-const CALL_INTERVAL_MS = 1700;
+const CALL_INTERVAL_MS = 1500;
 const TOTAL_BOARDS = 600;
+const MAX_BOARDS_PER_PLAYER = 2;
 
 const storage = initStorage({
   storageDir: STORAGE_DIR,
@@ -384,6 +385,13 @@ function getSocketKey(socket) {
   return socket.data.userId || socket.id;
 }
 
+function isSamePlayer(entry, socket, userId) {
+  if (!entry) return false;
+  if (userId && entry.userId && String(entry.userId) === String(userId)) return true;
+  if (socket && entry.socketId === socket.id) return true;
+  return false;
+}
+
 function generateRoundCode(roundNumber) {
   const suffix = crypto.randomBytes(3).toString('hex').toUpperCase();
   return `${roundNumber}_${suffix}`;
@@ -560,7 +568,7 @@ function emitRoomStateToSocket(socket) {
   const key = getSocketKey(socket);
   const mine = [];
   for (const [boardId, info] of gameState.takenBoards.entries()) {
-    if (info.socketId === socket.id || String(info.userId) === String(key)) {
+    if (isSamePlayer(info, socket, key)) {
       mine.push(boardId);
     }
   }
@@ -2245,7 +2253,7 @@ io.on('connection', (socket) => {
     let refunded = false;
 
     for (const [boardId, info] of gameState.takenBoards.entries()) {
-      if (info.socketId === socket.id && gameState.phase === 'LOBBY') {
+      if (isSamePlayer(info, socket, key) && gameState.phase === 'LOBBY') {
         if (info.paidInfo) {
           refundStake(user, info.paidInfo);
           refunded = true;
@@ -2274,7 +2282,7 @@ io.on('connection', (socket) => {
         gcode: gameState.gameCode,
         pool,
         derash: pool,
-        players: new Set([...gameState.takenBoards.values()].map((b) => b.socketId)).size
+        players: new Set([...gameState.takenBoards.values()].map((b) => b.userId || b.socketId)).size
       });
     }
   });
@@ -2301,17 +2309,17 @@ io.on('connection', (socket) => {
     }
 
     const alreadyPickedByUser = [...gameState.takenBoards.entries()].some(
-      ([bId, b]) => Number(bId) === boardId && (b.socketId === socket.id || String(b.userId) === String(userId))
+      ([bId, b]) => Number(bId) === boardId && isSamePlayer(b, socket, userId)
     );
     if (alreadyPickedByUser) {
       return;
     }
 
     const myBoardsCount = [...gameState.takenBoards.values()].filter(
-      (b) => b.socketId === socket.id || String(b.userId) === String(userId)
+      (b) => isSamePlayer(b, socket, userId)
     ).length;
 
-    if (myBoardsCount >= 2) {
+    if (myBoardsCount >= MAX_BOARDS_PER_PLAYER) {
       socket.emit('board:rejected', { board: boardId, reason: 'max_boards' });
       return;
     }
@@ -2364,10 +2372,11 @@ io.on('connection', (socket) => {
     const boardId = Number(payload.board);
     if (gameState.phase !== 'LOBBY') return;
 
+    const uid = getSocketKey(socket);
     const entry = gameState.takenBoards.get(boardId);
-    if (entry && entry.socketId === socket.id) {
-      const uid = entry.userId || getSocketKey(socket);
-      const user = getOrCreateUser(uid, { firstName: entry.username });
+    if (entry && isSamePlayer(entry, socket, uid)) {
+      const ownerId = entry.userId || uid;
+      const user = getOrCreateUser(ownerId, { firstName: entry.username });
       refundStake(user, entry.paidInfo);
       gameState.takenBoards.delete(boardId);
       syncPrizePool();
@@ -2379,7 +2388,7 @@ io.on('connection', (socket) => {
         pool: gameState.prizePool,
         derash: gameState.prizePool
       });
-      emitWalletToUser(uid, socket);
+      emitWalletToUser(ownerId, socket);
     }
   };
 
@@ -2411,7 +2420,7 @@ io.on('connection', (socket) => {
     const boardId = Number(payload.board);
     const num = Number(payload.n);
     const info = gameState.takenBoards.get(boardId);
-    if (!info || (String(info.userId) !== uid && info.socketId !== socket.id)) return;
+    if (!info || !isSamePlayer(info, socket, uid)) return;
     if (!gameState.calledNumbers.map(Number).includes(num)) return;
 
     if (!gameState.playerMarks[uid]) gameState.playerMarks[uid] = {};
@@ -2424,7 +2433,7 @@ io.on('connection', (socket) => {
     const uid = String((payload.user && payload.user.id) || getSocketKey(socket));
     const boardId = Number(payload.board);
     const info = gameState.takenBoards.get(boardId);
-    if (!info || (String(info.userId) !== uid && info.socketId !== socket.id)) return;
+    if (!info || !isSamePlayer(info, socket, uid)) return;
 
     const calledSet = new Set(gameState.calledNumbers.map(Number));
     const mSet = (gameState.playerMarks[uid] && gameState.playerMarks[uid][boardId]) || calledSet;
