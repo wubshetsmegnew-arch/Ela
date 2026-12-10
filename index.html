@@ -220,6 +220,17 @@
       const fmt = (n) => 'Br ' + (+n || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
       const tot = () => Math.max(0, (+S.wallet || 0) + (+S.bonus || 0));
 
+      function resetRoundBoardState(keepMine = false) {
+        S.marks = {};
+        S.claimed = {};
+        S.called = [];
+        S.win = null;
+        if (!keepMine) {
+          S.mine = [];
+          S.paid = {};
+        }
+      }
+
       function getPoolValue() {
         const direct = Number(S.pool);
         if (Number.isFinite(direct) && direct > 0) return direct;
@@ -617,7 +628,7 @@
           else showBanner('Connecting to server...');
         } else if (a === 'leave') {
           if (LIVE) liveLeave();
-          else { S.mine = []; S.paid = {}; S.room = null; S.left = false; S.lowNeed = 0; }
+          else { resetRoundBoardState(false); S.room = null; S.left = false; S.lowNeed = 0; }
         } else if (a === 'watch') {
           S.left = false;
         } else if (a === 'claim_bingo') {
@@ -805,7 +816,8 @@
       function liveLeave() {
         if (S.phase === 'lobby' || S.left) {
           emit(EV.leave, { room: roomKey() });
-          S.mine = []; S.paid = {}; S.room = null; S.left = false; S.lowNeed = 0;
+          resetRoundBoardState(false);
+          S.room = null; S.left = false; S.lowNeed = 0;
           fetchLiveWallet();
         } else {
           S.left = true;
@@ -817,11 +829,13 @@
         const rk = roomKey();
         if (S.mine.includes(i)) {
           S.mine = S.mine.filter((x) => x !== i);
-          delete S.booked[i]; delete S.paid[i]; S.lowNeed = 0;
+          delete S.booked[i]; delete S.paid[i]; delete S.marks[i]; delete S.claimed[i]; S.lowNeed = 0;
           emit(EV.release, { room: rk, board: i });
         } else if (!S.booked[i] && !S.paid[i] && S.mine.length < 2) {
           if (tot() < S.stake) { S.lowNeed = S.stake; render(1); return; }
           S.lowNeed = 0; S.mine.push(i); S.booked[i] = ME.name; S.paid[i] = 1;
+          S.marks[i] = new Set([0]);
+          delete S.claimed[i];
           emit(EV.pick, { room: rk, board: i, user: ME });
         }
       }
@@ -937,34 +951,60 @@
           applyState(q);
           if (S.phase === 'play') { S.claimed = {}; S.played = [...S.mine]; initMarks(); }
         } else {
-          S.phase = 'lobby'; S.win = null; S.marks = {}; S.called = []; S.claimed = {}; S.played = null; S.mine = []; S.paid = {}; S.left = false;
+          S.phase = 'lobby';
+          resetRoundBoardState(false);
+          S.played = null;
+          S.left = false;
         }
         render(1);
       }
 
       function applyState(d) {
         const prev = S.phase;
+        const prevCode = S.gcode;
         d = Object.assign({}, d);
-        if (S.holdUntil && Date.now() < S.holdUntil) {
+
+        const incomingCode = d.gcode !== undefined ? String(d.gcode || '') : '';
+        const isNewRound = Boolean(incomingCode && prevCode && incomingCode !== prevCode);
+
+        if (S.holdUntil && Date.now() < S.holdUntil && !isNewRound) {
           if (d.wallet) applyWallet(d.wallet);
           if (d.cards) setCards(d.cards);
           if (d.phase !== 'win') S.queued = Object.assign(S.queued || {}, d);
           return;
         }
+
+        if (isNewRound) {
+          S.holdUntil = 0;
+          S.queued = null;
+          resetRoundBoardState(d.phase === 'play');
+        }
+
         if (d.phase === 'win') delete d.phase;
-        if (prev === 'play' && d.phase && d.phase !== 'play' && S.called.length < 75) {
+        if (prev === 'play' && d.phase && d.phase !== 'play' && S.called.length < 75 && !isNewRound) {
           if (d.wallet) applyWallet(d.wallet);
           if (d.cards) setCards(d.cards);
           return;
         }
-        if (prev === 'play') delete d.t;
+        if (prev === 'play' && !isNewRound) delete d.t;
         if (d.phase) S.phase = d.phase;
         if (d.t != null) S.t = d.t;
         if (d.stake) S.stake = +d.stake;
         if (d.booked) S.booked = d.booked;
         if (d.mine) S.mine = d.mine.map(Number);
         if (d.paid) S.paid = d.paid;
-        if (d.called && !(prev === 'play' && d.called.length < S.called.length)) S.called = d.called.map(Number);
+
+        if (Array.isArray(d.called)) {
+          const incomingCalled = d.called.map(Number);
+          if (isNewRound || d.phase === 'lobby' || incomingCalled.length === 0) {
+            S.called = incomingCalled;
+          } else if (prev === 'play' && incomingCalled.length < S.called.length) {
+            // Avoid regressing called list mid-round on stale room:state
+          } else {
+            S.called = incomingCalled;
+          }
+        }
+
         if (d.gid != null) S.gid = d.gid;
         if (d.gcode !== undefined || d.gid != null) S.gcode = d.gcode || '';
         const incomingPool = d.derash != null ? d.derash : d.pool;
@@ -973,8 +1013,9 @@
         if (d.wallet) applyWallet(d.wallet);
         if (d.cards) setCards(d.cards);
         S.mine.forEach((id) => { if (S.paid[id] == null) S.paid[id] = 1; });
+
         if (S.phase === 'lobby') {
-          S.marks = {}; S.win = null; S.left = false; S.called = []; S.claimed = {};
+          resetRoundBoardState(d.mine !== undefined);
           if (prev !== 'lobby') { S.played = null; S.holdUntil = 0; if (d.mine === undefined) { S.mine = []; S.paid = {}; } }
         } else if (S.phase === 'play') {
           initMarks();
@@ -1041,23 +1082,23 @@
           applyAdminStats(d);
           render(1);
         });
-        socket.on(EV.state, (d) => { applyState(d); render(); });
+        socket.on(EV.state, (d) => { applyState(d); render(1); });
         socket.on(EV.taken, (d) => {
           S.booked[d.board] = d.username || d.name || 'Player';
           const p = d.derash != null ? d.derash : d.pool;
           if (p != null && Number.isFinite(Number(p))) S.pool = Number(p);
-          render();
+          render(1);
         });
         socket.on(EV.freed, (d) => {
           if (!S.mine.includes(+d.board)) delete S.booked[d.board];
           const p = d.derash != null ? d.derash : d.pool;
           if (p != null && Number.isFinite(Number(p))) S.pool = Number(p);
-          render();
+          render(1);
         });
         socket.on(EV.rejected, (d) => {
           const b = +d.board;
           S.mine = S.mine.filter((x) => x !== b);
-          delete S.paid[b]; delete S.booked[b];
+          delete S.paid[b]; delete S.booked[b]; delete S.marks[b]; delete S.claimed[b];
           if (d.reason === 'insufficient') S.lowNeed = S.stake;
           fetchLiveWallet();
           render(1);
@@ -1067,11 +1108,14 @@
         socket.on('wallet:data', onWalletMsg);
         socket.on('wallet:req_submitted', (d) => { if (d && d.message) showBanner(d.message); });
         socket.on('wallet:req_error', (d) => { if (d && d.message) showBanner('Error: ' + d.message); });
-        socket.on(EV.card, (d) => { if (d && d.rows) setCards({ [d.board]: d.rows }); render(); });
+        socket.on(EV.card, (d) => { if (d && d.rows) setCards({ [d.board]: d.rows }); render(1); });
         socket.on(EV.start, (d) => {
           const hold = S.holdUntil && Date.now() < S.holdUntil;
           const startCalled = Array.isArray(d && d.called) ? d.called.map(Number) : [];
-          if (!hold) { S.claimed = {}; S.marks = {}; if (S.phase === 'play') S.phase = 'lobby'; }
+          if (!hold) {
+            resetRoundBoardState(true);
+            if (S.phase === 'play') S.phase = 'lobby';
+          }
           applyState(Object.assign({}, d, { phase: 'play', called: startCalled }));
           initMarks();
           if (!hold) { S.played = [...S.mine]; S.left = false; }
@@ -1081,13 +1125,13 @@
           if (S.phase === 'win' || (S.holdUntil && Date.now() < S.holdUntil)) return;
           const p = d && (d.derash != null ? d.derash : d.pool);
           if (p != null && Number.isFinite(Number(p))) S.pool = Number(p);
-          const nextList = Array.isArray(d && d.called)
-            ? d.called.map(Number)
-            : d && d.n != null
-              ? [...S.called.map(Number), Number(d.n)]
-              : S.called.map(Number);
+          const nVal = d && d.n != null ? Number(d.n) : null;
+          let nextList = Array.isArray(d && d.called) ? d.called.map(Number) : [...S.called.map(Number)];
+          if (nVal != null && !Number.isNaN(nVal) && !nextList.includes(nVal)) {
+            nextList.push(nVal);
+          }
           S.called = nextList;
-          const latestNum = d && d.n != null ? Number(d.n) : nextList.at(-1);
+          const latestNum = nVal != null && !Number.isNaN(nVal) ? nVal : nextList.at(-1);
           initMarks();
           if (S.auto) {
             S.mine.forEach((rawId) => {
