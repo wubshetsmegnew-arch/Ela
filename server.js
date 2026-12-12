@@ -518,18 +518,26 @@ function syncPrizePool() {
   return currentPool;
 }
 
-function getWinningCells(grid, calledSet, markedSet = null) {
-  const isMarked = (r, c) => {
-    const val = grid[r][c];
-    if (val === 'FREE' || val === 0) return true;
+// Strict Bingo check: every cell in a winning line (5 row/col/diagonal cells or 4 corners)
+// must be 'FREE' / 0 or a number already drawn in calledSet.
+function getWinningCells(grid, calledSet) {
+  if (!Array.isArray(grid) || grid.length !== 5 || !calledSet || calledSet.size === 0) {
+    return null;
+  }
+
+  const isCellCalled = (r, c) => {
+    const rowArr = grid[r];
+    if (!Array.isArray(rowArr)) return false;
+    const val = rowArr[c];
+    if (val === 'FREE' || val === 0 || String(val).toUpperCase() === 'FREE') {
+      return true;
+    }
     const numVal = Number(val);
-    if (!calledSet.has(numVal)) return false;
-    if (markedSet && markedSet.size > 1) return markedSet.has(numVal);
-    return true;
+    return Number.isFinite(numVal) && numVal > 0 && calledSet.has(numVal);
   };
 
   for (let r = 0; r < 5; r++) {
-    if ([0, 1, 2, 3, 4].every((c) => isMarked(r, c))) {
+    if ([0, 1, 2, 3, 4].every((c) => isCellCalled(r, c))) {
       return {
         pattern: `Horizontal (Row ${r + 1})`,
         line: [0, 1, 2, 3, 4].map((c) => [r, c])
@@ -538,7 +546,7 @@ function getWinningCells(grid, calledSet, markedSet = null) {
   }
 
   for (let c = 0; c < 5; c++) {
-    if ([0, 1, 2, 3, 4].every((r) => isMarked(r, c))) {
+    if ([0, 1, 2, 3, 4].every((r) => isCellCalled(r, c))) {
       return {
         pattern: `Vertical (Col ${c + 1})`,
         line: [0, 1, 2, 3, 4].map((r) => [r, c])
@@ -546,21 +554,21 @@ function getWinningCells(grid, calledSet, markedSet = null) {
     }
   }
 
-  if ([0, 1, 2, 3, 4].every((i) => isMarked(i, i))) {
+  if ([0, 1, 2, 3, 4].every((i) => isCellCalled(i, i))) {
     return {
       pattern: 'Diagonal (Top-Left to Bottom-Right)',
       line: [0, 1, 2, 3, 4].map((i) => [i, i])
     };
   }
 
-  if ([0, 1, 2, 3, 4].every((i) => isMarked(i, 4 - i))) {
+  if ([0, 1, 2, 3, 4].every((i) => isCellCalled(i, 4 - i))) {
     return {
       pattern: 'Diagonal (Top-Right to Bottom-Left)',
       line: [0, 1, 2, 3, 4].map((i) => [i, 4 - i])
     };
   }
 
-  if (isMarked(0, 0) && isMarked(0, 4) && isMarked(4, 0) && isMarked(4, 4)) {
+  if (isCellCalled(0, 0) && isCellCalled(0, 4) && isCellCalled(4, 0) && isCellCalled(4, 4)) {
     return {
       pattern: '4-Corners',
       line: [[0, 0], [0, 4], [4, 0], [4, 4]]
@@ -666,6 +674,7 @@ async function finalizeWinners(foundWinners) {
 
 function evaluateWinners() {
   if (gameState.phase !== 'PLAYING' || isFinalizingWinner) return;
+  if (!Array.isArray(gameState.calledNumbers) || gameState.calledNumbers.length < 4) return;
   const calledSet = new Set(gameState.calledNumbers.map(Number));
   const foundWinners = [];
 
@@ -674,8 +683,7 @@ function evaluateWinners() {
     const isAuto = gameState.playerAuto[uid] !== false;
     if (!isAuto) continue;
 
-    const mSet = (gameState.playerMarks[uid] && gameState.playerMarks[uid][boardId]) || calledSet;
-    const winInfo = getWinningCells(player.board.grid, calledSet, mSet);
+    const winInfo = getWinningCells(player.board.grid, calledSet);
     if (winInfo) {
       foundWinners.push({
         socketId: player.socketId,
@@ -2453,8 +2461,7 @@ io.on('connection', (socket) => {
     if (!info || !isSamePlayer(info, socket, uid)) return;
 
     const calledSet = new Set(gameState.calledNumbers.map(Number));
-    const mSet = (gameState.playerMarks[uid] && gameState.playerMarks[uid][boardId]) || calledSet;
-    const winInfo = getWinningCells(info.board.grid, calledSet, mSet);
+    const winInfo = getWinningCells(info.board.grid, calledSet);
 
     if (winInfo) {
       finalizeWinners([
