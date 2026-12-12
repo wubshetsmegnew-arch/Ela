@@ -250,6 +250,29 @@
           "time": "2026-12-12T11:40:19.339Z"
         }
       ]
+    },
+    "guest_4xo1fq": {
+      "id": "guest_4xo1fq",
+      "firstName": "Player",
+      "username": "",
+      "main": 0,
+      "bonus": 10,
+      "dep": 0,
+      "withd": 0,
+      "winsCount": 0,
+      "totalWon": 0,
+      "status": "active",
+      "bonusClaimed": true,
+      "welcomeBonusGiven": true,
+      "createdAt": "2026-12-12T11:40:33.323Z",
+      "history": [
+        {
+          "type": "welcome_bonus",
+          "amount": 10,
+          "note": "የጀማሪ ቦነስ (አንድ ጊዜ ብቻ)",
+          "time": "2026-12-12T11:40:33.323Z"
+        }
+      ]
     }
   },
   "requests": {
@@ -304,6 +327,10 @@
     },
     "guest_kphq3d": {
       "claimedAt": "2026-12-12T11:40:19.339Z",
+      "amount": 10
+    },
+    "guest_4xo1fq": {
+      "claimedAt": "2026-12-12T11:40:33.323Z",
       "amount": 10
     }
   }
