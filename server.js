@@ -45,8 +45,8 @@ const SUPPORT_USER_ID = String(process.env.SUPPORT_USER_ID || ADMIN_ID).trim();
 const SUPPORT_USERNAME = String(process.env.SUPPORT_USERNAME || SUPPORT_USER_ID).trim();
 
 const HOUSE_COMMISSION = 0.20;
-const LOBBY_SECONDS = 20;
-const CALL_INTERVAL_MS = 1600;
+const LOBBY_SECONDS = 30;
+const CALL_INTERVAL_MS = 2500;
 const TOTAL_BOARDS = 600;
 const MAX_BOARDS_PER_PLAYER = 2;
 
@@ -608,6 +608,9 @@ function emitRoomStateToSocket(socket) {
   emitWalletToUser(key, socket);
 }
 
+// FIX: announce the winner to everybody FIRST, schedule the next round for exactly
+// winSeconds later, and only then save to disk in the background. A slow or failing
+// save can no longer freeze the game or delay the winner screen.
 async function finalizeWinners(foundWinners) {
   if (gameState.phase !== 'PLAYING' || isFinalizingWinner || !Array.isArray(foundWinners) || foundWinners.length === 0) {
     return;
@@ -633,6 +636,14 @@ async function finalizeWinners(foundWinners) {
     prize: splitAmount
   }));
   gameState.winners = winnersPayload;
+  console.log(
+    '[GAME] WIN',
+    gameState.gameCode,
+    'boards:',
+    foundWinners.map((w) => w.board).join(','),
+    'called:',
+    gameState.calledNumbers.length
+  );
 
   for (const w of foundWinners) {
     const wKey = String(w.userId || w.socketId);
@@ -649,8 +660,8 @@ async function finalizeWinners(foundWinners) {
     });
     emitWalletToUser(wKey);
   }
-  await saveStore();
 
+  // 1) tell everyone right now
   io.emit('game:win', {
     gid: gameState.gameId,
     gcode: gameState.gameCode,
@@ -663,13 +674,21 @@ async function finalizeWinners(foundWinners) {
     t: winSeconds
   });
 
-  isFinalizingWinner = false;
-
+  // 2) next round starts exactly winSeconds later
   nextRoundTimer = setTimeout(() => {
     if (activeToken === roundToken && gameState.phase === 'FINISHED') {
       startLobby();
     }
   }, winSeconds * 1000);
+
+  isFinalizingWinner = false;
+
+  // 3) save in the background (a failure here never stops the game)
+  try {
+    await saveStore();
+  } catch (err) {
+    console.error('finalizeWinners save error:', err);
+  }
 }
 
 function evaluateWinners() {
@@ -825,6 +844,7 @@ function startDrawing() {
 }
 
 function startLobby() {
+  console.log('[GAME] startLobby from:', (new Error().stack.split('\n')[2] || '').trim());
   const activeToken = clearAllGameTimers();
   isFinalizingWinner = false;
 
@@ -852,9 +872,15 @@ function startLobby() {
 
     gameState.countdown -= 1;
     if (gameState.countdown <= 0) {
-      gameState.countdown = 0;
-      startDrawing();
-      return;
+      if (gameState.takenBoards.size === 0) {
+        // nobody picked a board: do not start an empty game, restart the countdown instead
+        gameState.countdown = LOBBY_SECONDS;
+      } else {
+        gameState.countdown = 0;
+        console.log('[GAME] startDrawing', gameState.gameCode, 'boards:', gameState.takenBoards.size);
+        startDrawing();
+        return;
+      }
     }
 
     const pool = syncPrizePool();
@@ -2649,9 +2675,12 @@ io.on('connection', (socket) => {
     markSocketOffline(socket.id, socket.data.userId);
     emitAdminStatsToAdmins();
     let changed = false;
+    // FIX: only release boards while still in the lobby. During a running game a player who
+    // briefly disconnects (phone sleep, Telegram minimised) keeps the board they paid for, so
+    // the board can still win and the prize pool / player count do not change mid-game.
     for (const [boardId, entry] of gameState.takenBoards.entries()) {
-      if (entry.socketId === socket.id) {
-        if (gameState.phase === 'LOBBY' && entry.paidInfo) {
+      if (entry.socketId === socket.id && gameState.phase === 'LOBBY') {
+        if (entry.paidInfo) {
           const user = getOrCreateUser(entry.userId || getSocketKey(socket), { firstName: entry.username });
           refundStake(user, entry.paidInfo);
         }
