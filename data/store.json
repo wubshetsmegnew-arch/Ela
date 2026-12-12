@@ -204,6 +204,29 @@
           "time": "2026-12-12T11:22:30.163Z"
         }
       ]
+    },
+    "guest_gdehi3": {
+      "id": "guest_gdehi3",
+      "firstName": "Player",
+      "username": "",
+      "main": 0,
+      "bonus": 10,
+      "dep": 0,
+      "withd": 0,
+      "winsCount": 0,
+      "totalWon": 0,
+      "status": "active",
+      "bonusClaimed": true,
+      "welcomeBonusGiven": true,
+      "createdAt": "2026-12-12T11:40:06.667Z",
+      "history": [
+        {
+          "type": "welcome_bonus",
+          "amount": 10,
+          "note": "የጀማሪ ቦነስ (አንድ ጊዜ ብቻ)",
+          "time": "2026-12-12T11:40:06.667Z"
+        }
+      ]
     }
   },
   "requests": {
@@ -250,6 +273,10 @@
     },
     "guest_8dlvwb": {
       "claimedAt": "2026-12-12T11:22:30.163Z",
+      "amount": 10
+    },
+    "guest_gdehi3": {
+      "claimedAt": "2026-12-12T11:40:06.667Z",
       "amount": 10
     }
   }
