@@ -89,6 +89,29 @@
           "time": "2026-12-10T06:15:48.087Z"
         }
       ]
+    },
+    "guest_snixiw": {
+      "id": "guest_snixiw",
+      "firstName": "Player",
+      "username": "",
+      "main": 0,
+      "bonus": 10,
+      "dep": 0,
+      "withd": 0,
+      "winsCount": 0,
+      "totalWon": 0,
+      "status": "active",
+      "bonusClaimed": true,
+      "welcomeBonusGiven": true,
+      "createdAt": "2026-12-12T11:08:13.338Z",
+      "history": [
+        {
+          "type": "welcome_bonus",
+          "amount": 10,
+          "note": "የጀማሪ ቦነስ (አንድ ጊዜ ብቻ)",
+          "time": "2026-12-12T11:08:13.338Z"
+        }
+      ]
     }
   },
   "requests": {
@@ -115,6 +138,10 @@
     },
     "5047750978": {
       "claimedAt": "2026-12-10T06:15:48.087Z",
+      "amount": 10
+    },
+    "guest_snixiw": {
+      "claimedAt": "2026-12-12T11:08:13.338Z",
       "amount": 10
     }
   }
