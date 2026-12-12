@@ -116,12 +116,40 @@
         try { tg.ready(); tg.expand(); } catch (e) {}
       }
 
-      const tgUser = tg && tg.initDataUnsafe && tg.initDataUnsafe.user ? tg.initDataUnsafe.user : null;
-      const ME = {
-        id: tgUser && tgUser.id ? String(tgUser.id) : 'guest_' + Math.random().toString(36).slice(2, 8),
-        name: tgUser && tgUser.first_name ? String(tgUser.first_name) : 'Player'
-      };
+      function resolveUserIdentity() {
+        const tgUser = tg && tg.initDataUnsafe && tg.initDataUnsafe.user ? tg.initDataUnsafe.user : null;
+        if (tgUser && tgUser.id) {
+          const id = String(tgUser.id);
+          const name = String(tgUser.first_name || tgUser.username || 'Player');
+          try { sessionStorage.setItem('zina_uid', id); sessionStorage.setItem('zina_uname', name); } catch (e) {}
+          return { id, name };
+        }
+        const q = new URLSearchParams(location.search);
+        const qUid = q.get('uid') || q.get('userId');
+        if (qUid && /^\d+$/.test(String(qUid).trim())) {
+          return { id: String(qUid).trim(), name: q.get('name') || 'Player' };
+        }
+        try {
+          const savedId = sessionStorage.getItem('zina_uid');
+          const savedName = sessionStorage.getItem('zina_uname');
+          if (savedId && !savedId.startsWith('guest_')) {
+            return { id: savedId, name: savedName || 'Player' };
+          }
+          let guestId = sessionStorage.getItem('zina_guest_id');
+          if (!guestId) {
+            guestId = 'guest_' + Math.random().toString(36).slice(2, 8);
+            sessionStorage.setItem('zina_guest_id', guestId);
+          }
+          return { id: guestId, name: 'Player' };
+        } catch (e) {
+          return { id: 'guest_' + Math.random().toString(36).slice(2, 8), name: 'Player' };
+        }
+      }
 
+      const ME = resolveUserIdentity();
+
+      // Server generates boards as grid[row][col] (5 rows x 5 cols).
+      // Fallback generator also uses grid[row][col] so indexing is consistent across server and client.
       function rng(a) {
         return function () {
           a |= 0;
@@ -134,19 +162,26 @@
 
       function genCard(id) {
         const r = rng(id * 7919 + 13);
-        const c = [];
-        for (let k = 0; k < 5; k++) {
-          const p = [...Array(15)].map((_, i) => k * 15 + i + 1);
+        const cols = [];
+        for (let col = 0; col < 5; col++) {
+          const p = [...Array(15)].map((_, i) => col * 15 + i + 1);
           for (let i = 14; i > 0; i--) {
             const j = Math.floor(r() * (i + 1));
             const tmp = p[i];
             p[i] = p[j];
             p[j] = tmp;
           }
-          c.push(p.slice(0, 5));
+          cols.push(p.slice(0, 5));
         }
-        c[2][2] = 0;
-        return c;
+        const grid = [];
+        for (let row = 0; row < 5; row++) {
+          const rArr = [];
+          for (let col = 0; col < 5; col++) {
+            rArr.push(row === 2 && col === 2 ? 'FREE' : cols[col][row]);
+          }
+          grid.push(rArr);
+        }
+        return grid;
       }
 
       const S = {
@@ -171,7 +206,7 @@
         marks: {},
         wallet: 0,
         stake: 10,
-        gid: 1042,
+        gid: 1,
         called: [],
         auto: true,
         sound: true,
@@ -191,9 +226,9 @@
       };
 
       const APP = 'Zina Bingo';
-      const card = (id) => (S.cards && S.cards[id]) || genCard(id);
+      const card = (id) => (S.cards && Array.isArray(S.cards[id]) && S.cards[id].length === 5 ? S.cards[id] : genCard(id));
       const fmt = (n) => 'Br ' + (+n || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-      const tot = () => Math.max(0, (+S.wallet || 0) + (+S.bonus || 0));
+      const tot = () => Number(Math.max(0, (+S.wallet || 0) + (+S.bonus || 0)).toFixed(2));
 
       function playersCount() {
         if (Number(S.players) > 0) return Number(S.players);
@@ -207,25 +242,45 @@
         return Number((count * Number(S.stake || 10) * 0.8).toFixed(2));
       }
 
+      let rafId = null;
+      function scheduleRender(skipPay) {
+        if (rafId !== null) return;
+        rafId = requestAnimationFrame(() => {
+          rafId = null;
+          renderNow(Boolean(skipPay));
+        });
+      }
+
       function showBanner(msg) {
         S.banner = msg;
-        render(1);
         clearTimeout(S._bTimer);
         S._bTimer = setTimeout(() => {
           S.banner = '';
-          render(1);
-        }, 3000);
+          const toastEl = document.getElementById('toast_banner');
+          if (toastEl) toastEl.remove();
+        }, 2600);
+        const existing = document.getElementById('toast_banner');
+        if (existing) {
+          existing.textContent = msg;
+          return;
+        }
+        const div = document.createElement('div');
+        div.id = 'toast_banner';
+        div.className = 'toast-msg';
+        div.textContent = msg;
+        document.body.appendChild(div);
       }
 
       function applyAutoMarks(num) {
-        if (!S.auto || !num) return;
+        if (!S.auto || num == null) return;
         const n = Number(num);
+        if (!Number.isFinite(n) || n <= 0) return;
         S.mine.forEach((id) => {
           if (!S.marks[id]) S.marks[id] = new Set([0]);
-          const c = card(id);
-          for (let x = 0; x < 5; x++) {
-            for (let y = 0; y < 5; y++) {
-              if (Number(c[x][y]) === n) S.marks[id].add(n);
+          const g = card(id);
+          for (let r = 0; r < 5; r++) {
+            for (let c = 0; c < 5; c++) {
+              if (Number(g[r][c]) === n) S.marks[id].add(n);
             }
           }
         });
@@ -256,21 +311,25 @@
       const ball = (n, s) => '<div class="ball" style="--c:' + CL[ltr(n)] + ';--s:' + s + 'px"><i>' + ltr(n) + '</i><b>' + n + '</b></div>';
       const hdr = () => [...L].map((x) => '<div class="h" style="background:' + CL[x] + '">' + x + '</div>').join('');
 
+      // Server grid is grid[row][col] and server winning line is [[row, col], ...].
       function cardHtml(id, set, mode, wl) {
-        const c = card(id);
+        const g = card(id);
         const calledSet = new Set((S.called || []).map(Number));
         const markSet = set || new Set([0]);
         let h = '';
         for (let r = 0; r < 5; r++) {
-          for (let k = 0; k < 5; k++) {
-            const raw = c[k][r];
+          for (let c = 0; c < 5; c++) {
+            const raw = g[r] ? g[r][c] : 0;
             const n = raw == null || raw === 0 || raw === '*' || String(raw).toUpperCase() === 'FREE' ? 0 : +raw;
             const cl = n !== 0 && calledSet.has(n);
             const isMarked = n === 0 || (markSet && markSet.has(n));
-            const inW = wl && wl.some(([x, y]) => x === k && y === r);
+            const inW = Array.isArray(wl) && wl.some(([wr, wc]) => Number(wr) === r && Number(wc) === c);
             let cls = '';
-            if (mode === 'win') cls = inW ? 'win' : n === 0 ? 'fr' : (S.win && S.win.called && S.win.called.includes(n)) ? 'yl' : '';
-            else cls = n === 0 ? 'fr' : isMarked ? 'mk' : cl ? 'cl' : '';
+            if (mode === 'win') {
+              cls = inW ? 'win' : n === 0 ? 'fr' : (S.win && Array.isArray(S.win.called) && S.win.called.includes(n)) ? 'yl' : '';
+            } else {
+              cls = n === 0 ? 'fr' : isMarked ? 'mk' : cl ? 'cl' : '';
+            }
             h += '<div class="c ' + cls + '" data-a="cell" data-i="' + id + '" data-n="' + n + '">' + (n || '*') + '</div>';
           }
         }
@@ -279,16 +338,17 @@
 
       function lobby() {
         const g = [];
+        const isLobby = S.phase === 'lobby';
         for (let i = 1; i <= 600; i++) {
           const b = S.booked[i];
           const m = S.mine.includes(i);
-          g.push('<div class="num ' + (m ? 'me' : b ? 'bot' : '') + ' ' + (S.phase !== 'lobby' ? 'lock' : '') + '" data-a="pick" data-i="' + i + '">' + i + '</div>');
+          g.push('<div class="num ' + (m ? 'me' : b ? 'bot' : '') + ' ' + (!isLobby ? 'lock' : '') + '" data-a="pick" data-i="' + i + '">' + i + '</div>');
         }
-        const live = S.phase !== 'lobby' ? '<div class="ban"><span>Game in progress</span><button type="button" class="btn grn" data-a="watch">Watch live</button></div>' : '';
+        const live = !isLobby ? '<div class="ban"><span>Game in progress</span><button type="button" class="btn grn" data-a="watch">Watch live</button></div>' : '';
         return (
           '<div class="main">' +
-          '<div class="bar top"><button type="button" class="btn red" data-a="leave">Leave</button><div class="timer">' + (S.phase === 'lobby' ? S.t + 's' : '-') + '</div><div class="pill"><small>My Wallet</small><b>' + fmt(tot()) + '</b></div><div class="pill"><small>Stake</small><b>' + S.stake + '</b></div><button type="button" class="btn rf" data-a="refresh">⟳ Refresh</button></div>' +
-          '<div class="bar" style="margin-top:8px"><div class="pill"><small>Boards</small><b>' + S.mine.length + '/2</b></div><div class="pill"><small>My Balance</small><b>' + fmt(tot()) + '</b></div><div class="pill"><b>' + (S.room ? S.room.s : S.stake) + ' # ' + (S.room ? S.room.n : S.rn) + '</b></div></div>' +
+          '<div class="bar top"><button type="button" class="btn red" data-a="leave">Leave</button><div class="timer">' + (isLobby ? Math.max(0, Number(S.t) || 0) + 's' : '-') + '</div><div class="pill"><small>Total Balance</small><b>' + fmt(tot()) + '</b></div><div class="pill"><small>Stake</small><b>' + S.stake + '</b></div><button type="button" class="btn rf" data-a="refresh">⟳ Refresh</button></div>' +
+          '<div class="bar" style="margin-top:8px"><div class="pill"><small>Boards</small><b>' + S.mine.length + '/2</b></div><div class="pill"><small>Main / Bonus</small><b>' + fmt(S.wallet) + ' / ' + fmt(S.bonus) + '</b></div><div class="pill"><b>' + (S.room ? S.room.s : S.stake) + ' # ' + (S.room ? S.room.n : S.rn) + '</b></div></div>' +
           (S.lowNeed ? low(S.lowNeed) : '') +
           live +
           '<div class="grid">' + g.join('') + '</div>' +
@@ -319,7 +379,7 @@
           : '<div class="am">Please wait until this round finishes</div>';
         return (
           '<div class="main">' +
-          '<div class="strip"><div><small>Game</small>' + (S.gcode || S.gid) + '</div><div><small>Balance</small><span style="color:var(--gr)">' + Math.floor(tot()) + '</span></div><div><small>Derash</small>' + poolDisplay + '</div><div><small>Players</small>' + playersCount() + '</div><div><small>Stake</small>' + S.stake + '</div><div><small>Called</small>' + S.called.length + '</div></div>' +
+          '<div class="strip"><div><small>Game</small>' + (S.gcode || S.gid) + '</div><div><small>Balance</small><span style="color:var(--gr)">' + fmt(tot()) + '</span></div><div><small>Derash</small>' + poolDisplay + '</div><div><small>Players</small>' + playersCount() + '</div><div><small>Stake</small>' + S.stake + '</div><div><small>Called</small>' + S.called.length + '</div></div>' +
           '<div class="arena"><div class="mb">' + mb + '</div><div><div class="cur">' + (lc ? ball(lc, 64) : '<div class="ball" style="--c:#334;--s:64px"><b>...</b></div>') + '<div class="last">' + l3.map((n) => '<span class="rc" style="--c:' + CL[ltr(n)] + '">' + ltr(n) + n + '</span>').join('') + '</div></div>' +
           '<div class="tg"><button type="button" data-a="sound" class="' + (S.sound ? 'on' : '') + '">Sound ' + (S.sound ? 'ON' : 'OFF') + '</button><button type="button" data-a="auto" class="' + (S.auto ? 'on' : '') + '">Auto ' + (S.auto ? 'ON' : 'OFF') + '</button></div>' +
           cards +
@@ -334,7 +394,7 @@
           '<div class="ov" id="bingo_overlay"><div class="modal"><h1>BINGO!</h1><p style="font-size:16px;margin:6px 0 10px"><span style="color:var(--gr)">' + w.name + '</span> has won the game</p>' +
           '<div class="card"><div class="t"><span>Board #' + w.id + '</span><span>Prize ' + fmt(w.prize) + '</span></div>' + cardHtml(w.id, null, 'win', w.ln) + '</div>' +
           '<div class="split">Prize <b>' + fmt(w.prize) + '</b></div>' +
-          '<p style="color:var(--mu);font-size:13px;margin:6px 0 0">Next round in <b style="color:#fff;font-size:17px">' + S.t + 's</b></p></div></div>'
+          '<p style="color:var(--mu);font-size:13px;margin:6px 0 0">Next round in <b style="color:#fff;font-size:17px">' + Math.max(0, Number(S.t) || 0) + 's</b></p></div></div>'
         );
       }
 
@@ -424,7 +484,7 @@
         return (
           '<div class="main"><div class="hero"><small>Welcome to</small><h1>' + APP + '</h1><p>75-ball multiplayer bingo</p></div>' +
           '<div class="bar" style="justify-content:space-between;margin:12px 0"><div class="pill" style="flex-direction:row;align-items:center;gap:8px"><b>' + (S.hide ? '******' : fmt(tot())) + '</b></div><div class="bar" style="gap:6px"><button type="button" class="btn grn" data-a="open_dep">Deposit</button><button type="button" class="btn" data-a="eye">' + (S.hide ? 'Show' : 'Hide') + '</button><button type="button" class="btn" data-a="help">Help</button></div></div>' +
-          '<h3 class="sec">Choose Your Stake</h3><div style="color:var(--mu);font-size:12px;margin:-4px 0 8px">' + (S.phase === 'lobby' ? 'Next round starts in ' + S.t + 's' : 'Round in progress') + '</div>' +
+          '<h3 class="sec">Choose Your Stake</h3><div style="color:var(--mu);font-size:12px;margin:-4px 0 8px">' + (S.phase === 'lobby' ? 'Next round starts in ' + Math.max(0, Number(S.t) || 0) + 's' : 'Round in progress') + '</div>' +
           '<div class="stk">' + S.rooms.map((r, i) => '<button type="button" data-a="room" data-i="' + i + '">Play ' + r.s + ' # ' + r.n + '</button>').join('') + '</div>' +
           addStakeBtn +
           '</div>'
@@ -458,6 +518,7 @@
             '<div class="bar" style="gap:12px;margin-bottom:12px"><div class="av">' + (ME.name[0] || 'P') + '</div><div><div style="font-size:18px;font-weight:800">' + ME.name + '</div><small style="color:var(--mu)">ID: ' + ME.id + '</small></div></div>' +
             '<div class="row"><span>Main Balance</span><b>' + fmt(S.wallet) + '</b></div>' +
             '<div class="row"><span>Bonus Balance</span><b>' + fmt(S.bonus) + '</b></div>' +
+            '<div class="row"><span>Total Balance</span><b>' + fmt(tot()) + '</b></div>' +
             '<div class="row"><span>Games Won</span><b>' + S.won + '</b></div>' +
             '<div class="row"><span>Total Won</span><b>' + fmt(S.totalWon) + '</b></div>';
         }
@@ -468,12 +529,11 @@
         return '<div class="ov" data-a="closehelp"><div class="modal hp" data-a="noop"><h2 style="margin:0 0 8px">How to Play ' + APP + '</h2><p style="font-size:13px;line-height:1.5;color:#CBD5E1">Pick up to 2 boards during the lobby countdown. Complete any row, column, diagonal, or 4 corners to win Bingo.</p><button type="button" class="btn grn" style="width:100%;margin-top:8px" data-a="closehelp">Got it</button></div></div>';
       }
 
-      function render(skipPay) {
+      function renderNow(skipPay) {
         let html = S.tab === 'game' ? (S.left ? welcome() : S.phase === 'lobby' ? lobby() : arena()) : panel2();
         if (S.win && S.phase === 'win') html += modal();
         if (S.help) html += helpModal();
         if (S.adminOpen && canSeeAdmin()) html += adminModal();
-        if (S.banner) html += '<div class="toast-msg">' + S.banner + '</div>';
         html +=
           '<div class="nav">' +
           '<button type="button" class="' + (S.tab === 'game' ? 'act' : '') + '" data-a="tab" data-t="game">Game</button>' +
@@ -483,6 +543,13 @@
           (canSeeAdmin() ? '<button type="button" class="adm-btn" data-a="open_admin">Admin</button>' : '') +
           '</div>';
         $('#app').innerHTML = html;
+        if (S.banner && !document.getElementById('toast_banner')) {
+          const div = document.createElement('div');
+          div.id = 'toast_banner';
+          div.className = 'toast-msg';
+          div.textContent = S.banner;
+          document.body.appendChild(div);
+        }
         if (!skipPay) syncPayModal();
       }
 
@@ -504,25 +571,25 @@
         if (p.winsCount != null) S.won = Number(p.winsCount) || 0;
         if (p.totalWon != null) S.totalWon = Number(p.totalWon) || 0;
         if (p.settings) S.payCfg = { ...S.payCfg, ...p.settings };
-        render();
+        scheduleRender();
       });
 
       socket.on('admin:stats', (st) => {
         if (!st) return;
         S.adminStats = { ...S.adminStats, ...st };
-        if (S.adminOpen && canSeeAdmin()) render();
+        if (S.adminOpen && canSeeAdmin()) scheduleRender();
       });
 
       socket.on('room:state', (st) => {
         if (!st) return;
         const prev = S.phase;
         if (st.phase) S.phase = st.phase;
-        if (st.t != null) S.t = Number(st.t);
-        if (st.stake != null) S.stake = Number(st.stake);
-        if (st.gid != null) S.gid = Number(st.gid);
+        if (st.t != null) S.t = Math.max(0, Number(st.t) || 0);
+        if (st.stake != null) S.stake = Number(st.stake) || S.stake;
+        if (st.gid != null) S.gid = Number(st.gid) || S.gid;
         if (st.gcode != null) S.gcode = String(st.gcode);
-        if (st.pool != null) S.pool = Number(st.pool);
-        if (st.players != null) S.players = Number(st.players);
+        if (st.pool != null) S.pool = Number(st.pool) || 0;
+        if (st.players != null) S.players = Number(st.players) || 0;
         if (st.booked) S.booked = st.booked;
         if (Array.isArray(st.mine)) S.mine = st.mine.map(Number);
         if (st.cards) S.cards = { ...S.cards, ...st.cards };
@@ -534,7 +601,7 @@
           S.marks = {};
           S.win = null;
         }
-        render();
+        scheduleRender();
       });
 
       socket.on('game:start', (st) => {
@@ -544,21 +611,23 @@
         S.marks = {};
         S.mine.forEach((id) => { S.marks[id] = new Set([0]); });
         if (st) {
-          if (st.gid != null) S.gid = Number(st.gid);
+          if (st.gid != null) S.gid = Number(st.gid) || S.gid;
           if (st.gcode != null) S.gcode = String(st.gcode);
-          if (st.pool != null) S.pool = Number(st.pool);
-          if (st.players != null) S.players = Number(st.players);
+          if (st.pool != null) S.pool = Number(st.pool) || 0;
+          if (st.players != null) S.players = Number(st.players) || 0;
+          if (st.booked) S.booked = st.booked;
+          if (st.cards) S.cards = { ...S.cards, ...st.cards };
           S.called = Array.isArray(st.called) ? st.called.map(Number) : [];
         } else {
           S.called = [];
         }
-        render();
+        scheduleRender();
       });
 
       socket.on('game:call', (st) => {
         if (!st) return;
         S.phase = 'play';
-        if (st.pool != null) S.pool = Number(st.pool);
+        if (st.pool != null) S.pool = Number(st.pool) || 0;
         if (Array.isArray(st.called)) {
           S.called = st.called.map(Number);
         } else if (st.n != null) {
@@ -568,32 +637,32 @@
         const latest = st.n != null ? Number(st.n) : S.called.at(-1);
         applyAutoMarks(latest);
         beep();
-        render();
+        scheduleRender();
       });
 
       socket.on('board:taken', (p) => {
         if (!p) return;
         if (p.booked) S.booked = p.booked;
         else if (p.board != null) S.booked[p.board] = p.username || 'Taken';
-        if (p.pool != null) S.pool = Number(p.pool);
-        if (!S.left && S.phase === 'lobby') render();
+        if (p.pool != null) S.pool = Number(p.pool) || 0;
+        if (!S.left && S.phase === 'lobby') scheduleRender();
       });
 
       socket.on('board:released', (p) => {
         if (!p) return;
         if (p.booked) S.booked = p.booked;
         else if (p.board != null) delete S.booked[p.board];
-        if (p.pool != null) S.pool = Number(p.pool);
-        if (!S.left && S.phase === 'lobby') render();
+        if (p.pool != null) S.pool = Number(p.pool) || 0;
+        if (!S.left && S.phase === 'lobby') scheduleRender();
       });
 
       socket.on('board:picked', (p) => {
         if (!p || p.board == null) return;
         const bId = Number(p.board);
         if (!S.mine.includes(bId)) S.mine.push(bId);
-        if (p.grid && p.grid.grid) S.cards[bId] = p.grid.grid;
+        if (p.grid && Array.isArray(p.grid.grid)) S.cards[bId] = p.grid.grid;
         S.lowNeed = 0;
-        render();
+        scheduleRender();
       });
 
       socket.on('board:rejected', (p) => {
@@ -608,14 +677,18 @@
         } else if (p.reason === 'in_progress') {
           showBanner('Round already started');
         }
-        render();
+        scheduleRender();
       });
 
       socket.on('game:win', (p) => {
         S.phase = 'win';
-        S.t = Number(p && p.t) || 7;
+        S.t = Math.max(0, Number(p && p.t) || 7);
+        if (p && p.cards) S.cards = { ...S.cards, ...p.cards };
         const w0 = p && Array.isArray(p.winners) ? p.winners[0] : null;
         if (w0) {
+          if (w0.board != null && Array.isArray(w0.grid)) {
+            S.cards[Number(w0.board)] = w0.grid;
+          }
           S.win = {
             id: Number(w0.board || 1),
             name: w0.name || 'Winner',
@@ -625,13 +698,13 @@
           };
         }
         socket.emit('wallet:get', { user: ME });
-        render();
+        scheduleRender();
       });
 
       setInterval(() => {
         if (S.phase === 'win' && S.t > 0) {
-          S.t -= 1;
-          render();
+          S.t = Math.max(0, S.t - 1);
+          scheduleRender();
         }
       }, 1000);
 
@@ -674,14 +747,14 @@
         const a = el.dataset.a;
 
         if (a === 'noop') return;
-        if (a === 'tab') { S.tab = el.dataset.t; render(); return; }
-        if (a === 'wtab') { S.wtab = el.dataset.t; render(); return; }
-        if (a === 'eye') { S.hide = !S.hide; render(); return; }
-        if (a === 'help') { S.help = true; render(); return; }
-        if (a === 'closehelp') { S.help = false; render(); return; }
-        if (a === 'open_admin') { S.adminOpen = true; socket.emit('admin:get_stats', { user: ME }); render(); return; }
+        if (a === 'tab') { S.tab = el.dataset.t; scheduleRender(); return; }
+        if (a === 'wtab') { S.wtab = el.dataset.t; scheduleRender(); return; }
+        if (a === 'eye') { S.hide = !S.hide; scheduleRender(); return; }
+        if (a === 'help') { S.help = true; scheduleRender(); return; }
+        if (a === 'closehelp') { S.help = false; scheduleRender(); return; }
+        if (a === 'open_admin') { S.adminOpen = true; socket.emit('admin:get_stats', { user: ME }); scheduleRender(); return; }
         if (a === 'refresh_admin') { socket.emit('admin:get_stats', { user: ME }); showBanner('Refreshed'); return; }
-        if (a === 'closeadmin') { S.adminOpen = false; render(); return; }
+        if (a === 'closeadmin') { S.adminOpen = false; scheduleRender(); return; }
         if (a === 'open_studio') { window.open('/studio?pin=1219', '_blank'); return; }
         if (a === 'open_dep') { S.payBox = { type: 'deposit', amount: '', tx: '', err: '', ok: '' }; syncPayModal(); return; }
         if (a === 'open_wdr') { S.payBox = { type: 'withdraw', amount: '', acc: '', err: '', ok: '' }; syncPayModal(); return; }
@@ -695,7 +768,7 @@
             S.left = false;
             S.tab = 'game';
             socket.emit('room:join', { user: ME, stake: S.stake });
-            render();
+            scheduleRender();
           }
           return;
         }
@@ -704,24 +777,24 @@
           const sNum = Number(val);
           if (Number.isFinite(sNum) && sNum >= 1) {
             S.rooms.push({ s: sNum, n: S.rooms.length + 1 });
-            render();
+            scheduleRender();
           }
           return;
         }
         if (a === 'leave') {
           if (S.phase === 'lobby' && S.mine.length) socket.emit('room:leave');
           S.left = true;
-          render();
+          scheduleRender();
           return;
         }
-        if (a === 'watch') { S.left = false; render(); return; }
+        if (a === 'watch') { S.left = false; scheduleRender(); return; }
         if (a === 'pick') {
           if (S.phase !== 'lobby') { showBanner('Round already in progress'); return; }
           const bId = Number(el.dataset.i);
           if (S.mine.includes(bId)) {
             socket.emit('board:release', { board: bId, user: ME });
             S.mine = S.mine.filter((x) => x !== bId);
-            render();
+            scheduleRender();
             return;
           }
           socket.emit('board:pick', { board: bId, user: ME });
@@ -730,14 +803,14 @@
         if (a === 'sound') {
           S.sound = !S.sound;
           if (S.sound) beep();
-          render();
+          scheduleRender();
           return;
         }
         if (a === 'auto') {
           S.auto = !S.auto;
           socket.emit('game:auto', { user: ME, auto: S.auto });
           if (S.auto) S.called.forEach(applyAutoMarks);
-          render();
+          scheduleRender();
           return;
         }
         if (a === 'cell') {
@@ -748,7 +821,7 @@
           if (!S.marks[bId]) S.marks[bId] = new Set([0]);
           S.marks[bId].add(n);
           socket.emit('game:mark', { user: ME, board: bId, n });
-          render();
+          scheduleRender();
           return;
         }
         if (a === 'claim_bingo') {
@@ -758,7 +831,7 @@
         }
       });
 
-      render();
+      renderNow();
     })();
   </script>
 </body>
