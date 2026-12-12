@@ -141,7 +141,7 @@
       "firstName": "Player",
       "username": "",
       "main": 0,
-      "bonus": 10,
+      "bonus": 0,
       "dep": 0,
       "withd": 0,
       "winsCount": 0,
