@@ -113,10 +113,7 @@
 
       const tg = window.Telegram && window.Telegram.WebApp ? window.Telegram.WebApp : null;
       if (tg) {
-        try {
-          tg.ready();
-          tg.expand();
-        } catch (e) {}
+        try { tg.ready(); tg.expand(); } catch (e) {}
       }
 
       const tgUser = tg && tg.initDataUnsafe && tg.initDataUnsafe.user ? tg.initDataUnsafe.user : null;
@@ -152,42 +149,13 @@
         return c;
       }
 
-      const CORNERS = [[0, 0], [4, 0], [0, 4], [4, 4]];
-      const PATS = [];
-      for (let i = 0; i < 5; i++) {
-        PATS.push({ t: 'h', c: [0, 1, 2, 3, 4].map((k) => [k, i]) });
-        PATS.push({ t: 'v', c: [0, 1, 2, 3, 4].map((k) => [i, k]) });
-      }
-      PATS.push(
-        { t: 'd', c: [0, 1, 2, 3, 4].map((k) => [k, k]) },
-        { t: 'd', c: [0, 1, 2, 3, 4].map((k) => [k, 4 - k]) },
-        { t: 'c', c: CORNERS }
-      );
-
-      const PNAME = {
-        h: 'Horizontal Line',
-        v: 'Vertical Line',
-        d: 'Diagonal Line',
-        c: '4 Corners'
-      };
-
-      const winLine = (c, s, cs) =>
-        PATS.find((p) =>
-          p.c.every(([x, y]) => {
-            const n = c[x][y];
-            return n === 0 || (cs.has(n) && s.has(n));
-          })
-        );
-
       const S = {
         phase: 'lobby',
         t: 20,
         room: null,
         rn: 1,
         rooms: [{ s: 10, n: 1 }, { s: 10, n: 2 }],
-        paid: {},
         cards: {},
-        claimed: {},
         bonus: 0,
         bonusClaimed: false,
         dep: 0,
@@ -218,15 +186,8 @@
         banner: '',
         help: false,
         adminOpen: false,
-        adminStats: {
-          registeredUsers: 0,
-          onlineUsers: [],
-          totalMoney: 0,
-          totalMain: 0,
-          totalBonus: 0
-        },
-        payCfg: { telebirr: '09XXXXXXXX', cbe: '1000XXXXXXXXX', minDeposit: 20, minWithdraw: 50 },
-        botUrl: 'https://t.me/ZinaBingoBot'
+        adminStats: { registeredUsers: 0, onlineUsers: [], totalMoney: 0, totalMain: 0, totalBonus: 0 },
+        payCfg: { telebirr: '09XXXXXXXX', cbe: '1000XXXXXXXXX', minDeposit: 20, minWithdraw: 50 }
       };
 
       const APP = 'Zina Bingo';
@@ -253,15 +214,10 @@
         S._bTimer = setTimeout(() => {
           S.banner = '';
           render(1);
-        }, 3500);
+        }, 3000);
       }
 
-      function addTx(l, a) {
-        S.tx.unshift({ l, a: +a || 0, ts: Date.now() });
-        if (S.tx.length > 60) S.tx.length = 60;
-      }
-
-      function applyAutoMarksForNumber(num) {
+      function applyAutoMarks(num) {
         if (!S.auto || !num) return;
         const n = Number(num);
         S.mine.forEach((id) => {
@@ -269,35 +225,18 @@
           const c = card(id);
           for (let x = 0; x < 5; x++) {
             for (let y = 0; y < 5; y++) {
-              if (Number(c[x][y]) === n) {
-                S.marks[id].add(n);
-              }
+              if (Number(c[x][y]) === n) S.marks[id].add(n);
             }
           }
         });
       }
 
-      const low = (need) =>
-        '<div class="low"><b>Insufficient balance</b><small>Need ' +
-        fmt(need) +
-        ' · Balance: ' +
-        fmt(tot()) +
-        '</small><div class="bar" style="margin-top:8px"><button type="button" class="btn grn" data-a="open_dep">Deposit</button><button type="button" class="btn" data-a="tab" data-t="wallet">Wallet</button></div></div>';
-
-      let down = 0;
-      document.addEventListener('pointerdown', () => { down = 1; });
-      ['pointerup', 'pointercancel'].forEach((t) =>
-        document.addEventListener(t, () => { setTimeout(() => { down = 0; }, 60); })
-      );
-
-      const mini = (l, v) => '<div class="mini"><small>' + l + '</small><b>' + fmt(v) + '</b></div>';
-      const dt = (ts) => new Date(ts).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
-
       let ac;
       function beep() {
         if (!S.sound) return;
         try {
-          ac = ac || new AudioContext();
+          ac = ac || new (window.AudioContext || window.webkitAudioContext)();
+          if (ac.state === 'suspended') ac.resume();
           const o = ac.createOscillator();
           const g = ac.createGain();
           o.frequency.value = 660;
@@ -309,6 +248,11 @@
         } catch (e) {}
       }
 
+      const low = (need) =>
+        '<div class="low"><b>Insufficient balance</b><small>Need ' + fmt(need) + ' · Balance: ' + fmt(tot()) + '</small><div class="bar" style="margin-top:8px"><button type="button" class="btn grn" data-a="open_dep">Deposit</button><button type="button" class="btn" data-a="tab" data-t="wallet">Wallet</button></div></div>';
+
+      const mini = (l, v) => '<div class="mini"><small>' + l + '</small><b>' + fmt(v) + '</b></div>';
+      const dt = (ts) => new Date(ts).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
       const ball = (n, s) => '<div class="ball" style="--c:' + CL[ltr(n)] + ';--s:' + s + 'px"><i>' + ltr(n) + '</i><b>' + n + '</b></div>';
       const hdr = () => [...L].map((x) => '<div class="h" style="background:' + CL[x] + '">' + x + '</div>').join('');
 
@@ -325,7 +269,7 @@
             const isMarked = n === 0 || (markSet && markSet.has(n));
             const inW = wl && wl.some(([x, y]) => x === k && y === r);
             let cls = '';
-            if (mode === 'win') cls = inW ? 'win' : n === 0 ? 'fr' : S.win.called.includes(n) ? 'yl' : '';
+            if (mode === 'win') cls = inW ? 'win' : n === 0 ? 'fr' : (S.win && S.win.called && S.win.called.includes(n)) ? 'yl' : '';
             else cls = n === 0 ? 'fr' : isMarked ? 'mk' : cl ? 'cl' : '';
             h += '<div class="c ' + cls + '" data-a="cell" data-i="' + id + '" data-n="' + n + '">' + (n || '*') + '</div>';
           }
@@ -388,7 +332,6 @@
         const w = S.win;
         return (
           '<div class="ov" id="bingo_overlay"><div class="modal"><h1>BINGO!</h1><p style="font-size:16px;margin:6px 0 10px"><span style="color:var(--gr)">' + w.name + '</span> has won the game</p>' +
-          '<div style="color:var(--ye);font-size:13px;margin:-4px 0 8px">' + (PNAME[w.pt] || 'BINGO!') + '</div>' +
           '<div class="card"><div class="t"><span>Board #' + w.id + '</span><span>Prize ' + fmt(w.prize) + '</span></div>' + cardHtml(w.id, null, 'win', w.ln) + '</div>' +
           '<div class="split">Prize <b>' + fmt(w.prize) + '</b></div>' +
           '<p style="color:var(--mu);font-size:13px;margin:6px 0 0">Next round in <b style="color:#fff;font-size:17px">' + S.t + 's</b></p></div></div>'
@@ -439,9 +382,7 @@
           return;
         }
         const fb = document.getElementById('pay_fb');
-        if (fb) {
-          fb.innerHTML = (m.err ? '<div class="msg-err">' + m.err + '</div>' : '') + (m.ok ? '<div class="msg-ok">' + m.ok + '</div>' : '');
-        }
+        if (fb) fb.innerHTML = (m.err ? '<div class="msg-err">' + m.err + '</div>' : '') + (m.ok ? '<div class="msg-ok">' + m.ok + '</div>' : '');
       }
 
       function canSeeAdmin() {
@@ -473,18 +414,13 @@
               }).join('')
             : '<div style="color:var(--mu);font-size:12px">No online users listed yet.</div>') +
           '</div>' +
-          '<div class="bar" style="margin-top:10px">' +
-          '<button type="button" class="btn" style="flex:1" data-a="open_studio">Open Studio</button>' +
-          '<button type="button" class="btn grn" data-a="closeadmin">Close</button>' +
-          '</div>' +
+          '<div class="bar" style="margin-top:10px"><button type="button" class="btn" style="flex:1" data-a="open_studio">Open Studio</button><button type="button" class="btn grn" data-a="closeadmin">Close</button></div>' +
           '</div></div>'
         );
       }
 
       function welcome() {
-        const addStakeBtn = canSeeAdmin()
-          ? '<button type="button" class="btn" data-a="addroom" style="width:100%">+ Add stake (Admin)</button>'
-          : '';
+        const addStakeBtn = canSeeAdmin() ? '<button type="button" class="btn" data-a="addroom" style="width:100%">+ Add stake (Admin)</button>' : '';
         return (
           '<div class="main"><div class="hero"><small>Welcome to</small><h1>' + APP + '</h1><p>75-ball multiplayer bingo</p></div>' +
           '<div class="bar" style="justify-content:space-between;margin:12px 0"><div class="pill" style="flex-direction:row;align-items:center;gap:8px"><b>' + (S.hide ? '******' : fmt(tot())) + '</b></div><div class="bar" style="gap:6px"><button type="button" class="btn grn" data-a="open_dep">Deposit</button><button type="button" class="btn" data-a="eye">' + (S.hide ? 'Show' : 'Hide') + '</button><button type="button" class="btn" data-a="help">Help</button></div></div>' +
@@ -529,57 +465,38 @@
       }
 
       function helpModal() {
-        return (
-          '<div class="ov" data-a="closehelp"><div class="modal hp" data-a="noop"><h2 style="margin:0 0 8px">How to Play ' + APP + '</h2><p style="font-size:13px;line-height:1.5;color:#CBD5E1">Pick up to 2 boards during the lobby countdown. When numbers are called, complete any row, column, diagonal, or 4 corners to win Bingo.</p><button type="button" class="btn grn" style="width:100%;margin-top:8px" data-a="closehelp">Got it</button></div></div>'
-        );
+        return '<div class="ov" data-a="closehelp"><div class="modal hp" data-a="noop"><h2 style="margin:0 0 8px">How to Play ' + APP + '</h2><p style="font-size:13px;line-height:1.5;color:#CBD5E1">Pick up to 2 boards during the lobby countdown. Complete any row, column, diagonal, or 4 corners to win Bingo.</p><button type="button" class="btn grn" style="width:100%;margin-top:8px" data-a="closehelp">Got it</button></div></div>';
       }
 
       function render(skipPay) {
-        let html = '';
-        if (S.tab === 'game') {
-          html = S.left ? welcome() : S.phase === 'lobby' ? lobby() : arena();
-        } else {
-          html = panel2();
-        }
+        let html = S.tab === 'game' ? (S.left ? welcome() : S.phase === 'lobby' ? lobby() : arena()) : panel2();
         if (S.win && S.phase === 'win') html += modal();
         if (S.help) html += helpModal();
         if (S.adminOpen && canSeeAdmin()) html += adminModal();
         if (S.banner) html += '<div class="toast-msg">' + S.banner + '</div>';
-
-        const adminNav = canSeeAdmin()
-          ? '<button type="button" class="adm-btn" data-a="open_admin">Admin</button>'
-          : '';
         html +=
           '<div class="nav">' +
           '<button type="button" class="' + (S.tab === 'game' ? 'act' : '') + '" data-a="tab" data-t="game">Game</button>' +
           '<button type="button" class="' + (S.tab === 'wallet' ? 'act' : '') + '" data-a="tab" data-t="wallet">Wallet</button>' +
           '<button type="button" class="' + (S.tab === 'history' ? 'act' : '') + '" data-a="tab" data-t="history">History</button>' +
           '<button type="button" class="' + (S.tab === 'profile' ? 'act' : '') + '" data-a="tab" data-t="profile">Profile</button>' +
-          adminNav +
+          (canSeeAdmin() ? '<button type="button" class="adm-btn" data-a="open_admin">Admin</button>' : '') +
           '</div>';
-
         $('#app').innerHTML = html;
         if (!skipPay) syncPayModal();
       }
 
-      const socket = io({
-        transports: ['websocket', 'polling'],
-        auth: { userId: ME.id, name: ME.name }
+      const socket = io({ transports: ['websocket', 'polling'], auth: { userId: ME.id, name: ME.name } });
+
+      socket.on('connect', () => {
+        socket.emit('room:join', { user: ME, stake: S.stake });
+        socket.emit('wallet:get', { user: ME });
+        if (canSeeAdmin()) socket.emit('admin:get_stats', { user: ME });
       });
 
-      function refreshWalletFromServer() {
-        socket.emit('wallet:get', { user: ME });
-      }
-
-      function refreshAdminFromServer() {
-        if (!canSeeAdmin()) return;
-        socket.emit('admin:get_stats', { user: ME });
-      }
-
-      function applyWalletPayload(p) {
+      socket.on('wallet:update', (p) => {
         if (!p) return;
         if (p.main != null) S.wallet = Number(p.main) || 0;
-        else if (p.balance != null) S.wallet = Number(p.balance) || 0;
         if (p.bonus != null) S.bonus = Number(p.bonus) || 0;
         if (p.bonusClaimed != null) S.bonusClaimed = Boolean(p.bonusClaimed);
         if (p.dep != null) S.dep = Number(p.dep) || 0;
@@ -587,20 +504,7 @@
         if (p.winsCount != null) S.won = Number(p.winsCount) || 0;
         if (p.totalWon != null) S.totalWon = Number(p.totalWon) || 0;
         if (p.settings) S.payCfg = { ...S.payCfg, ...p.settings };
-        if (Array.isArray(p.history)) {
-          S.tx = p.history.map((h) => ({
-            l: h.note || h.type || 'Transaction',
-            a: Number(h.amount || 0),
-            ts: h.time ? Date.parse(h.time) || Date.now() : Date.now()
-          }));
-        }
         render();
-      }
-
-      socket.on('connect', () => {
-        socket.emit('room:join', { user: ME, stake: S.stake });
-        refreshWalletFromServer();
-        refreshAdminFromServer();
       });
 
       socket.on('admin:stats', (st) => {
@@ -609,34 +513,12 @@
         if (S.adminOpen && canSeeAdmin()) render();
       });
 
-      socket.on('wallet:update', applyWalletPayload);
-      socket.on('wallet:data', applyWalletPayload);
-
-      socket.on('wallet:req_submitted', (info) => {
-        if (S.payBox) {
-          S.payBox.err = '';
-          S.payBox.ok = 'Submitted (' + (info.reqId || '') + '). Awaiting admin approval.';
-          syncPayModal();
-        }
-        showBanner('Request submitted successfully');
-      });
-
-      socket.on('wallet:req_error', (info) => {
-        if (S.payBox) {
-          S.payBox.ok = '';
-          S.payBox.err = info.message || 'Request failed.';
-          syncPayModal();
-        }
-        showBanner(info.message || 'Request failed');
-      });
-
       socket.on('room:state', (st) => {
         if (!st) return;
-        const prevPhase = S.phase;
+        const prev = S.phase;
         if (st.phase) S.phase = st.phase;
         if (st.t != null) S.t = Number(st.t);
         if (st.stake != null) S.stake = Number(st.stake);
-        if (st.rn != null) S.rn = Number(st.rn);
         if (st.gid != null) S.gid = Number(st.gid);
         if (st.gcode != null) S.gcode = String(st.gcode);
         if (st.pool != null) S.pool = Number(st.pool);
@@ -646,11 +528,10 @@
         if (st.cards) S.cards = { ...S.cards, ...st.cards };
         if (Array.isArray(st.called)) {
           S.called = st.called.map(Number);
+          if (S.auto) S.called.forEach(applyAutoMarks);
         }
-
-        if (S.phase === 'lobby' && prevPhase !== 'lobby') {
+        if (S.phase === 'lobby' && prev !== 'lobby') {
           S.marks = {};
-          S.claimed = {};
           S.win = null;
         }
         render();
@@ -660,22 +541,17 @@
         S.phase = 'play';
         S.t = 0;
         S.win = null;
-        S.claimed = {};
+        S.marks = {};
+        S.mine.forEach((id) => { S.marks[id] = new Set([0]); });
         if (st) {
           if (st.gid != null) S.gid = Number(st.gid);
           if (st.gcode != null) S.gcode = String(st.gcode);
           if (st.pool != null) S.pool = Number(st.pool);
           if (st.players != null) S.players = Number(st.players);
-          if (st.booked) S.booked = st.booked;
-          if (st.cards) S.cards = { ...S.cards, ...st.cards };
           S.called = Array.isArray(st.called) ? st.called.map(Number) : [];
         } else {
           S.called = [];
         }
-        S.marks = {};
-        S.mine.forEach((id) => {
-          S.marks[id] = new Set([0]);
-        });
         render();
       });
 
@@ -683,18 +559,14 @@
         if (!st) return;
         S.phase = 'play';
         if (st.pool != null) S.pool = Number(st.pool);
-        if (st.gid != null) S.gid = Number(st.gid);
-        if (st.gcode != null) S.gcode = String(st.gcode);
-
         if (Array.isArray(st.called)) {
           S.called = st.called.map(Number);
         } else if (st.n != null) {
           const num = Number(st.n);
           if (!S.called.includes(num)) S.called.push(num);
         }
-
         const latest = st.n != null ? Number(st.n) : S.called.at(-1);
-        applyAutoMarksForNumber(latest);
+        applyAutoMarks(latest);
         beep();
         render();
       });
@@ -720,7 +592,6 @@
         const bId = Number(p.board);
         if (!S.mine.includes(bId)) S.mine.push(bId);
         if (p.grid && p.grid.grid) S.cards[bId] = p.grid.grid;
-        else if (Array.isArray(p.grid)) S.cards[bId] = p.grid;
         S.lowNeed = 0;
         render();
       });
@@ -743,26 +614,17 @@
       socket.on('game:win', (p) => {
         S.phase = 'win';
         S.t = Number(p && p.t) || 7;
-        const winners = Array.isArray(p && p.winners) ? p.winners : [];
-        if (winners.length > 0) {
-          const w0 = winners[0];
-          const winGrid = w0.grid || w0.rows || (p.cards && p.cards[w0.board]) || card(w0.board);
-          if (w0.board != null && winGrid) S.cards[w0.board] = winGrid;
-          const calledArr = Array.isArray(p.called) ? p.called.map(Number) : [...S.called];
-          const cs = new Set(calledArr);
-          const wl = Array.isArray(w0.line) ? w0.line : null;
+        const w0 = p && Array.isArray(p.winners) ? p.winners[0] : null;
+        if (w0) {
           S.win = {
             id: Number(w0.board || 1),
             name: w0.name || 'Winner',
             prize: Number(w0.prize != null ? w0.prize : (p.prize || 0)),
-            pt: w0.pattern || 'BINGO!',
-            ln: wl,
-            called: calledArr
+            ln: Array.isArray(w0.line) ? w0.line : null,
+            called: Array.isArray(p.called) ? p.called.map(Number) : [...S.called]
           };
-        } else {
-          S.win = null;
         }
-        refreshWalletFromServer();
+        socket.emit('wallet:get', { user: ME });
         render();
       });
 
@@ -774,7 +636,9 @@
       }, 1000);
 
       document.addEventListener('click', (e) => {
-        if (down) return;
+        try {
+          if (ac && ac.state === 'suspended') ac.resume();
+        } catch (err) {}
 
         if (e.target && e.target.id === 'pay_cancel') {
           S.payBox = null;
@@ -784,36 +648,19 @@
 
         if (e.target && e.target.id === 'pay_send') {
           const type = e.target.dataset.t;
-          const amtEl = document.getElementById('pay_amt');
-          const amount = Number(amtEl ? amtEl.value : 0);
+          const amount = Number((document.getElementById('pay_amt') || {}).value || 0);
           if (type === 'deposit') {
-            const txEl = document.getElementById('pay_tx');
-            const picEl = document.getElementById('pay_pic');
-            const txNumber = String(txEl ? txEl.value : '').trim();
-            const file = picEl && picEl.files && picEl.files[0] ? picEl.files[0] : null;
+            const txNumber = String((document.getElementById('pay_tx') || {}).value || '').trim();
             if (!amount || amount < Number(S.payCfg.minDeposit || 20) || !txNumber) {
               S.payBox.err = 'Enter valid amount and Transaction No.';
-              S.payBox.ok = '';
               syncPayModal();
               return;
             }
-            const sendDep = (photoData = '') => {
-              socket.emit('wallet:deposit_req', { user: ME, amount, txNumber, photoData });
-            };
-            if (file) {
-              const reader = new FileReader();
-              reader.onload = () => sendDep(String(reader.result || ''));
-              reader.onerror = () => sendDep('');
-              reader.readAsDataURL(file);
-            } else {
-              sendDep('');
-            }
+            socket.emit('wallet:deposit_req', { user: ME, amount, txNumber });
           } else {
-            const accEl = document.getElementById('pay_acc');
-            const accountInfo = String(accEl ? accEl.value : '').trim();
+            const accountInfo = String((document.getElementById('pay_acc') || {}).value || '').trim();
             if (!amount || amount < Number(S.payCfg.minWithdraw || 50) || !accountInfo) {
               S.payBox.err = 'Enter valid amount and account/phone.';
-              S.payBox.ok = '';
               syncPayModal();
               return;
             }
@@ -827,69 +674,18 @@
         const a = el.dataset.a;
 
         if (a === 'noop') return;
-        if (a === 'tab') {
-          S.tab = el.dataset.t;
-          refreshWalletFromServer();
-          render();
-          return;
-        }
-        if (a === 'wtab') {
-          S.wtab = el.dataset.t;
-          render();
-          return;
-        }
-        if (a === 'eye') {
-          S.hide = !S.hide;
-          render();
-          return;
-        }
-        if (a === 'help') {
-          S.help = true;
-          render();
-          return;
-        }
-        if (a === 'closehelp') {
-          S.help = false;
-          render();
-          return;
-        }
-        if (a === 'open_admin') {
-          S.adminOpen = true;
-          refreshAdminFromServer();
-          render();
-          return;
-        }
-        if (a === 'refresh_admin') {
-          refreshAdminFromServer();
-          showBanner('Admin stats refreshed');
-          return;
-        }
-        if (a === 'closeadmin') {
-          S.adminOpen = false;
-          render();
-          return;
-        }
-        if (a === 'open_studio') {
-          window.open('/studio?pin=1219', '_blank');
-          return;
-        }
-        if (a === 'open_dep') {
-          S.payBox = { type: 'deposit', amount: '', tx: '', err: '', ok: '' };
-          syncPayModal();
-          return;
-        }
-        if (a === 'open_wdr') {
-          S.payBox = { type: 'withdraw', amount: '', acc: '', err: '', ok: '' };
-          syncPayModal();
-          return;
-        }
-        if (a === 'reload' || a === 'refresh') {
-          socket.emit('room:join', { user: ME, stake: S.stake });
-          refreshWalletFromServer();
-          refreshAdminFromServer();
-          showBanner('Refreshed');
-          return;
-        }
+        if (a === 'tab') { S.tab = el.dataset.t; render(); return; }
+        if (a === 'wtab') { S.wtab = el.dataset.t; render(); return; }
+        if (a === 'eye') { S.hide = !S.hide; render(); return; }
+        if (a === 'help') { S.help = true; render(); return; }
+        if (a === 'closehelp') { S.help = false; render(); return; }
+        if (a === 'open_admin') { S.adminOpen = true; socket.emit('admin:get_stats', { user: ME }); render(); return; }
+        if (a === 'refresh_admin') { socket.emit('admin:get_stats', { user: ME }); showBanner('Refreshed'); return; }
+        if (a === 'closeadmin') { S.adminOpen = false; render(); return; }
+        if (a === 'open_studio') { window.open('/studio?pin=1219', '_blank'); return; }
+        if (a === 'open_dep') { S.payBox = { type: 'deposit', amount: '', tx: '', err: '', ok: '' }; syncPayModal(); return; }
+        if (a === 'open_wdr') { S.payBox = { type: 'withdraw', amount: '', acc: '', err: '', ok: '' }; syncPayModal(); return; }
+        if (a === 'reload' || a === 'refresh') { socket.emit('room:join', { user: ME, stake: S.stake }); socket.emit('wallet:get', { user: ME }); showBanner('Refreshed'); return; }
         if (a === 'room') {
           const r = S.rooms[Number(el.dataset.i)];
           if (r) {
@@ -904,7 +700,7 @@
           return;
         }
         if (a === 'addroom') {
-          const val = prompt('Enter stake amount (e.g. 25):');
+          const val = prompt('Enter stake amount:');
           const sNum = Number(val);
           if (Number.isFinite(sNum) && sNum >= 1) {
             S.rooms.push({ s: sNum, n: S.rooms.length + 1 });
@@ -913,23 +709,14 @@
           return;
         }
         if (a === 'leave') {
-          if (S.phase === 'lobby' && S.mine.length) {
-            socket.emit('room:leave');
-          }
+          if (S.phase === 'lobby' && S.mine.length) socket.emit('room:leave');
           S.left = true;
           render();
           return;
         }
-        if (a === 'watch') {
-          S.left = false;
-          render();
-          return;
-        }
+        if (a === 'watch') { S.left = false; render(); return; }
         if (a === 'pick') {
-          if (S.phase !== 'lobby') {
-            showBanner('Round already in progress');
-            return;
-          }
+          if (S.phase !== 'lobby') { showBanner('Round already in progress'); return; }
           const bId = Number(el.dataset.i);
           if (S.mine.includes(bId)) {
             socket.emit('board:release', { board: bId, user: ME });
@@ -942,15 +729,14 @@
         }
         if (a === 'sound') {
           S.sound = !S.sound;
+          if (S.sound) beep();
           render();
           return;
         }
         if (a === 'auto') {
           S.auto = !S.auto;
           socket.emit('game:auto', { user: ME, auto: S.auto });
-          if (S.auto) {
-            S.called.forEach((n) => applyAutoMarksForNumber(n));
-          }
+          if (S.auto) S.called.forEach(applyAutoMarks);
           render();
           return;
         }
@@ -967,9 +753,7 @@
         }
         if (a === 'claim_bingo') {
           if (S.phase !== 'play') return;
-          S.mine.forEach((bId) => {
-            socket.emit('game:claim', { user: ME, board: bId });
-          });
+          S.mine.forEach((bId) => socket.emit('game:claim', { user: ME, board: bId }));
           showBanner('Checking BINGO...');
         }
       });
