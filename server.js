@@ -29,7 +29,9 @@ const io = new Server(server, {
   cors: {
     origin: '*',
     methods: ['GET', 'POST']
-  }
+  },
+  pingInterval: 15000,
+  pingTimeout: 25000
 });
 
 const PORT = process.env.PORT || 3000;
@@ -44,7 +46,7 @@ const SUPPORT_USERNAME = String(process.env.SUPPORT_USERNAME || SUPPORT_USER_ID)
 
 const HOUSE_COMMISSION = 0.20;
 const LOBBY_SECONDS = 20;
-const CALL_INTERVAL_MS = 1500;
+const CALL_INTERVAL_MS = 1600;
 const TOTAL_BOARDS = 600;
 const MAX_BOARDS_PER_PLAYER = 2;
 
@@ -448,6 +450,7 @@ let lobbyTimer = null;
 let drawTimer = null;
 let nextRoundTimer = null;
 let roundToken = 0;
+let isFinalizingWinner = false;
 
 function clearAllGameTimers() {
   roundToken += 1;
@@ -464,6 +467,7 @@ function clearAllGameTimers() {
     clearTimeout(nextRoundTimer);
     nextRoundTimer = null;
   }
+  return roundToken;
 }
 
 function mapPhaseForClient(phase) {
@@ -584,6 +588,7 @@ function emitRoomStateToSocket(socket) {
     mine,
     cards: getCardsMap(),
     called: [...gameState.calledNumbers],
+    lastNumber: gameState.calledNumbers.length > 0 ? gameState.calledNumbers[gameState.calledNumbers.length - 1] : null,
     gid: gameState.gameId,
     gcode: gameState.gameCode,
     pool,
@@ -594,11 +599,12 @@ function emitRoomStateToSocket(socket) {
 }
 
 async function finalizeWinners(foundWinners) {
-  if (gameState.phase !== 'PLAYING' || !Array.isArray(foundWinners) || foundWinners.length === 0) {
+  if (gameState.phase !== 'PLAYING' || isFinalizingWinner || !Array.isArray(foundWinners) || foundWinners.length === 0) {
     return;
   }
 
-  clearAllGameTimers();
+  isFinalizingWinner = true;
+  const activeToken = clearAllGameTimers();
   gameState.phase = 'FINISHED';
 
   const totalPrize = syncPrizePool();
@@ -647,13 +653,17 @@ async function finalizeWinners(foundWinners) {
     t: winSeconds
   });
 
+  isFinalizingWinner = false;
+
   nextRoundTimer = setTimeout(() => {
-    if (gameState.phase === 'FINISHED') startLobby();
+    if (activeToken === roundToken && gameState.phase === 'FINISHED') {
+      startLobby();
+    }
   }, winSeconds * 1000);
 }
 
 function evaluateWinners() {
-  if (gameState.phase !== 'PLAYING') return;
+  if (gameState.phase !== 'PLAYING' || isFinalizingWinner) return;
   const calledSet = new Set(gameState.calledNumbers.map(Number));
   const foundWinners = [];
 
@@ -680,21 +690,22 @@ function evaluateWinners() {
   if (foundWinners.length > 0) {
     finalizeWinners(foundWinners).catch((err) => {
       console.error('finalizeWinners error:', err);
+      isFinalizingWinner = false;
     });
   }
 }
 
 function scheduleNextCall(activeToken) {
-  if (activeToken !== roundToken || gameState.phase !== 'PLAYING') return;
+  if (activeToken !== roundToken || gameState.phase !== 'PLAYING' || isFinalizingWinner) return;
   if (drawTimer) clearTimeout(drawTimer);
   drawTimer = setTimeout(() => {
-    if (activeToken !== roundToken || gameState.phase !== 'PLAYING') return;
+    if (activeToken !== roundToken || gameState.phase !== 'PLAYING' || isFinalizingWinner) return;
     drawNextBall(activeToken);
   }, CALL_INTERVAL_MS);
 }
 
 function drawNextBall(activeToken = roundToken) {
-  if (activeToken !== roundToken || gameState.phase !== 'PLAYING') {
+  if (activeToken !== roundToken || gameState.phase !== 'PLAYING' || isFinalizingWinner) {
     return;
   }
 
@@ -702,7 +713,7 @@ function drawNextBall(activeToken = roundToken) {
     const pool = syncPrizePool();
 
     if (gameState.availableNumbers.length === 0) {
-      clearAllGameTimers();
+      const nextTok = clearAllGameTimers();
       gameState.phase = 'FINISHED';
       io.emit('game:win', {
         gid: gameState.gameId,
@@ -716,7 +727,7 @@ function drawNextBall(activeToken = roundToken) {
         message: 'All 75 numbers called with no winner.'
       });
       nextRoundTimer = setTimeout(() => {
-        if (gameState.phase === 'FINISHED') startLobby();
+        if (nextTok === roundToken && gameState.phase === 'FINISHED') startLobby();
       }, 5000);
       return;
     }
@@ -745,12 +756,12 @@ function drawNextBall(activeToken = roundToken) {
 
     evaluateWinners();
 
-    if (activeToken === roundToken && gameState.phase === 'PLAYING') {
+    if (activeToken === roundToken && gameState.phase === 'PLAYING' && !isFinalizingWinner) {
       scheduleNextCall(activeToken);
     }
   } catch (err) {
     console.error('drawNextBall error:', err);
-    if (activeToken === roundToken && gameState.phase === 'PLAYING') {
+    if (activeToken === roundToken && gameState.phase === 'PLAYING' && !isFinalizingWinner) {
       scheduleNextCall(activeToken);
     }
   }
@@ -758,8 +769,8 @@ function drawNextBall(activeToken = roundToken) {
 
 function startDrawing() {
   try {
-    clearAllGameTimers();
-    const activeToken = roundToken;
+    const activeToken = clearAllGameTimers();
+    isFinalizingWinner = false;
 
     gameState.phase = 'PLAYING';
     gameState.countdown = 0;
@@ -800,8 +811,8 @@ function startDrawing() {
 }
 
 function startLobby() {
-  clearAllGameTimers();
-  const activeToken = roundToken;
+  const activeToken = clearAllGameTimers();
+  isFinalizingWinner = false;
 
   gameState.phase = 'LOBBY';
   gameState.countdown = LOBBY_SECONDS;
