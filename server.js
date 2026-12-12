@@ -315,11 +315,13 @@ function buildUserSummary(u) {
 
 function walletPayload(u) {
   const summary = buildUserSummary(u);
+  const combinedTotal = Number((summary.main + summary.bonus).toFixed(2));
   return {
     userId: summary.id,
     main: summary.main,
     bonus: summary.bonus,
-    balance: summary.balance,
+    balance: summary.main,
+    totalBalance: combinedTotal,
     dep: summary.totalDeposits,
     withd: summary.totalWithdrawals,
     winsCount: summary.winsCount,
@@ -697,8 +699,12 @@ function evaluateWinners() {
 
 function scheduleNextCall(activeToken) {
   if (activeToken !== roundToken || gameState.phase !== 'PLAYING' || isFinalizingWinner) return;
-  if (drawTimer) clearTimeout(drawTimer);
+  if (drawTimer) {
+    clearTimeout(drawTimer);
+    drawTimer = null;
+  }
   drawTimer = setTimeout(() => {
+    drawTimer = null;
     if (activeToken !== roundToken || gameState.phase !== 'PLAYING' || isFinalizingWinner) return;
     drawNextBall(activeToken);
   }, CALL_INTERVAL_MS);
@@ -2357,7 +2363,7 @@ io.on('connection', (socket) => {
       paidInfo
     });
     syncPrizePool();
-    await saveStore();
+    saveStore().catch((err) => console.error('board:pick saveStore error:', err));
 
     io.emit('board:taken', {
       board: boardId,
@@ -2391,7 +2397,7 @@ io.on('connection', (socket) => {
       refundStake(user, entry.paidInfo);
       gameState.takenBoards.delete(boardId);
       syncPrizePool();
-      await saveStore();
+      saveStore().catch((err) => console.error('board:release saveStore error:', err));
 
       io.emit('board:released', {
         board: boardId,
@@ -2648,7 +2654,7 @@ io.on('connection', (socket) => {
     }
     if (changed) {
       const pool = syncPrizePool();
-      await saveStore();
+      saveStore().catch((err) => console.error('disconnect saveStore error:', err));
       if (gameState.phase === 'LOBBY') {
         io.emit('room:state', {
           phase: 'lobby',
@@ -2661,7 +2667,7 @@ io.on('connection', (socket) => {
           gcode: gameState.gameCode,
           pool,
           derash: pool,
-          players: new Set([...gameState.takenBoards.values()].map((b) => b.socketId)).size
+          players: new Set([...gameState.takenBoards.values()].map((b) => b.userId || b.socketId)).size
         });
       }
     }
