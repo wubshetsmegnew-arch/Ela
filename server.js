@@ -453,6 +453,8 @@ let drawTimer = null;
 let nextRoundTimer = null;
 let roundToken = 0;
 let isFinalizingWinner = false;
+let lastCallAt = 0;
+let finishedAt = 0;
 
 function clearAllGameTimers() {
   roundToken += 1;
@@ -619,6 +621,7 @@ async function finalizeWinners(foundWinners) {
   isFinalizingWinner = true;
   const activeToken = clearAllGameTimers();
   gameState.phase = 'FINISHED';
+  finishedAt = Date.now();
 
   const totalPrize = syncPrizePool();
   const splitAmount = Number((totalPrize / foundWinners.length).toFixed(2));
@@ -748,6 +751,7 @@ function drawNextBall(activeToken = roundToken) {
     if (gameState.availableNumbers.length === 0) {
       const nextTok = clearAllGameTimers();
       gameState.phase = 'FINISHED';
+      finishedAt = Date.now();
       io.emit('game:win', {
         gid: gameState.gameId,
         gcode: gameState.gameCode,
@@ -767,6 +771,7 @@ function drawNextBall(activeToken = roundToken) {
 
     const nextNumber = Number(gameState.availableNumbers.shift());
     gameState.calledNumbers.push(nextNumber);
+    lastCallAt = Date.now();
 
     for (const [uid, boardMap] of Object.entries(gameState.playerMarks)) {
       if (gameState.playerAuto[uid] !== false && boardMap && typeof boardMap === 'object') {
@@ -806,6 +811,7 @@ function startDrawing() {
     isFinalizingWinner = false;
 
     gameState.phase = 'PLAYING';
+    lastCallAt = Date.now();
     gameState.countdown = 0;
     gameState.winners = [];
     const pool = syncPrizePool();
@@ -2709,6 +2715,47 @@ io.on('connection', (socket) => {
     }
   });
 });
+
+// WATCHDOG: runs every 5s and fixes a round that got stuck for any reason.
+//  - PLAYING but no number is scheduled      -> resume calling numbers
+//  - FINISHED but no next round is scheduled -> start the lobby
+//  - LOBBY but the countdown is not running  -> restart the lobby
+// During a running game it also re-sends the current state (called numbers) to every
+// player, so a phone that missed a number catches up automatically.
+setInterval(() => {
+  try {
+    if (gameState.phase === 'PLAYING' && !isFinalizingWinner &&
+        (!drawTimer || Date.now() - lastCallAt > CALL_INTERVAL_MS * 3)) {
+      console.warn('[WATCHDOG] number calling stalled - resuming', gameState.gameCode, 'called:', gameState.calledNumbers.length);
+      if (drawTimer) { clearTimeout(drawTimer); drawTimer = null; }
+      drawNextBall(roundToken);
+    } else if (gameState.phase === 'FINISHED' && !isFinalizingWinner &&
+               (!nextRoundTimer || Date.now() - finishedAt > 15000)) {
+      console.warn('[WATCHDOG] round stuck in FINISHED - starting lobby');
+      startLobby();
+    } else if (gameState.phase === 'LOBBY' && !lobbyTimer) {
+      console.warn('[WATCHDOG] lobby countdown was not running - restarting lobby');
+      startLobby();
+    }
+
+    if (gameState.phase === 'PLAYING') {
+      const pool = syncPrizePool();
+      io.emit('room:state', {
+        phase: 'play',
+        t: 0,
+        stake: gameState.stake,
+        gid: gameState.gameId,
+        gcode: gameState.gameCode,
+        called: [...gameState.calledNumbers],
+        pool,
+        derash: pool,
+        players: new Set([...gameState.takenBoards.values()].map((b) => b.userId || b.socketId)).size
+      });
+    }
+  } catch (err) {
+    console.error('[WATCHDOG] error:', err);
+  }
+}, 5000);
 
 server.listen(PORT, '0.0.0.0', async () => {
   await storage.loadAll();
