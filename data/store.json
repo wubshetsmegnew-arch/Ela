@@ -365,6 +365,29 @@
           "time": "2026-12-13T11:30:14.555Z"
         }
       ]
+    },
+    "6849089701": {
+      "id": "6849089701",
+      "firstName": "m.e",
+      "username": "yehizb21",
+      "main": 0,
+      "bonus": 10,
+      "dep": 0,
+      "withd": 0,
+      "winsCount": 0,
+      "totalWon": 0,
+      "status": "active",
+      "bonusClaimed": true,
+      "welcomeBonusGiven": true,
+      "createdAt": "2026-12-13T11:34:14.193Z",
+      "history": [
+        {
+          "type": "welcome_bonus",
+          "amount": 10,
+          "note": "የጀማሪ ቦነስ (አንድ ጊዜ ብቻ)",
+          "time": "2026-12-13T11:34:14.194Z"
+        }
+      ]
     }
   },
   "requests": {
@@ -439,6 +462,10 @@
     },
     "guest_aedndp": {
       "claimedAt": "2026-12-13T11:30:14.555Z",
+      "amount": 10
+    },
+    "6849089701": {
+      "claimedAt": "2026-12-13T11:34:14.193Z",
       "amount": 10
     }
   }
