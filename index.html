@@ -109,6 +109,7 @@
       const CL = { B: '#F59E0B', I: '#10B981', N: '#3B82F6', G: '#EF4444', O: '#8B5CF6' };
       const $ = (s) => document.querySelector(s);
       const ltr = (n) => L[Math.floor((n - 1) / 15)];
+      const lastOf = (a) => (a && a.length ? a[a.length - 1] : undefined);
       const ADMIN_IDS = ['7379955498'];
 
       const tg = window.Telegram && window.Telegram.WebApp ? window.Telegram.WebApp : null;
@@ -221,6 +222,8 @@
         banner: '',
         help: false,
         adminOpen: false,
+        lastCallAt: 0,
+        winAt: 0,
         adminStats: { registeredUsers: 0, onlineUsers: [], totalMoney: 0, totalMain: 0, totalBonus: 0 },
         payCfg: { telebirr: '09XXXXXXXX', cbe: '1000XXXXXXXXX', minDeposit: 20, minWithdraw: 50 }
       };
@@ -242,13 +245,20 @@
         return Number((count * Number(S.stake || 10) * 0.8).toFixed(2));
       }
 
+      // FIX: rendering no longer depends only on requestAnimationFrame (Telegram WebViews can
+      // pause it). A timer fallback guarantees the screen always updates, and a render error can
+      // never freeze the app because every render is wrapped in try/catch.
       let rafId = null;
+      let rafTimer = null;
       function scheduleRender(skipPay) {
-        if (rafId !== null) return;
-        rafId = requestAnimationFrame(() => {
-          rafId = null;
+        if (rafId !== null || rafTimer !== null) return;
+        const run = () => {
+          if (rafId !== null) { try { cancelAnimationFrame(rafId); } catch (e) {} rafId = null; }
+          if (rafTimer !== null) { clearTimeout(rafTimer); rafTimer = null; }
           renderNow(Boolean(skipPay));
-        });
+        };
+        try { rafId = requestAnimationFrame(run); } catch (e) { rafId = null; }
+        rafTimer = setTimeout(run, 300);
       }
 
       function showBanner(msg) {
@@ -359,7 +369,7 @@
 
       function arena() {
         const cs = new Set((S.called || []).map(Number));
-        const lc = S.called.at(-1);
+        const lc = lastOf(S.called);
         const l3 = S.called.slice(-4, -1).reverse();
         const poolDisplay = getPoolValue();
         let mb = '';
@@ -530,6 +540,14 @@
       }
 
       function renderNow(skipPay) {
+        try {
+          renderCore(skipPay);
+        } catch (err) {
+          console.error('render error:', err);
+        }
+      }
+
+      function renderCore(skipPay) {
         let html = S.tab === 'game' ? (S.left ? welcome() : S.phase === 'lobby' ? lobby() : arena()) : panel2();
         if (S.win && S.phase === 'win') html += modal();
         if (S.help) html += helpModal();
@@ -554,11 +572,24 @@
       }
 
       const socket = io({ transports: ['websocket', 'polling'], auth: { userId: ME.id, name: ME.name } });
+      let everConnected = false;
+
+      function resync() {
+        try {
+          socket.emit('room:join', { user: ME, stake: S.stake });
+          socket.emit('wallet:get', { user: ME });
+        } catch (e) {}
+      }
 
       socket.on('connect', () => {
-        socket.emit('room:join', { user: ME, stake: S.stake });
-        socket.emit('wallet:get', { user: ME });
+        if (everConnected) showBanner('Reconnected');
+        everConnected = true;
+        resync();
         if (canSeeAdmin()) socket.emit('admin:get_stats', { user: ME });
+      });
+
+      socket.on('disconnect', () => {
+        showBanner('Connection lost, reconnecting...');
       });
 
       socket.on('wallet:update', (p) => {
@@ -597,6 +628,7 @@
           S.called = st.called.map(Number);
           if (S.auto) S.called.forEach(applyAutoMarks);
         }
+        if (S.phase === 'play') S.lastCallAt = Date.now();
         if (S.phase === 'lobby' && prev !== 'lobby') {
           S.marks = {};
           S.win = null;
@@ -609,6 +641,7 @@
         S.t = 0;
         S.win = null;
         S.marks = {};
+        S.lastCallAt = Date.now();
         S.mine.forEach((id) => { S.marks[id] = new Set([0]); });
         if (st) {
           if (st.gid != null) S.gid = Number(st.gid) || S.gid;
@@ -627,6 +660,7 @@
       socket.on('game:call', (st) => {
         if (!st) return;
         S.phase = 'play';
+        S.lastCallAt = Date.now();
         if (st.pool != null) S.pool = Number(st.pool) || 0;
         if (Array.isArray(st.called)) {
           S.called = st.called.map(Number);
@@ -634,7 +668,7 @@
           const num = Number(st.n);
           if (!S.called.includes(num)) S.called.push(num);
         }
-        const latest = st.n != null ? Number(st.n) : S.called.at(-1);
+        const latest = st.n != null ? Number(st.n) : lastOf(S.called);
         applyAutoMarks(latest);
         beep();
         scheduleRender();
@@ -681,10 +715,17 @@
       });
 
       socket.on('game:win', (p) => {
+        const winners = p && Array.isArray(p.winners) ? p.winners : [];
+        if (!winners.length) {
+          // Round ended with no winner (all 75 numbers called): do not open the winner screen.
+          showBanner('No winner this round. New round starting...');
+          return;
+        }
         S.phase = 'win';
+        S.winAt = Date.now();
         S.t = Math.max(0, Number(p && p.t) || 7);
         if (p && p.cards) S.cards = { ...S.cards, ...p.cards };
-        const w0 = p && Array.isArray(p.winners) ? p.winners[0] : null;
+        const w0 = winners[0];
         if (w0) {
           if (w0.board != null && Array.isArray(w0.grid)) {
             S.cards[Number(w0.board)] = w0.grid;
@@ -701,12 +742,34 @@
         scheduleRender();
       });
 
+      // Local countdown for the winner screen.
       setInterval(() => {
         if (S.phase === 'win' && S.t > 0) {
           S.t = Math.max(0, S.t - 1);
           scheduleRender();
         }
       }, 1000);
+
+      // FIX: stall watchdog. If no number arrives for 9s during a game, or the winner screen
+      // stays up too long, ask the server for the current state so the screen never stays stuck.
+      setInterval(() => {
+        const now = Date.now();
+        if (S.phase === 'play' && S.lastCallAt && now - S.lastCallAt > 9000) {
+          S.lastCallAt = now;
+          resync();
+        }
+        if (S.phase === 'win' && S.winAt && now - S.winAt > 11000) {
+          S.winAt = now;
+          resync();
+        }
+      }, 3000);
+
+      document.addEventListener('visibilitychange', () => {
+        if (!document.hidden) {
+          resync();
+          scheduleRender();
+        }
+      });
 
       document.addEventListener('click', (e) => {
         try {
@@ -758,7 +821,7 @@
         if (a === 'open_studio') { window.open('/studio?pin=1219', '_blank'); return; }
         if (a === 'open_dep') { S.payBox = { type: 'deposit', amount: '', tx: '', err: '', ok: '' }; syncPayModal(); return; }
         if (a === 'open_wdr') { S.payBox = { type: 'withdraw', amount: '', acc: '', err: '', ok: '' }; syncPayModal(); return; }
-        if (a === 'reload' || a === 'refresh') { socket.emit('room:join', { user: ME, stake: S.stake }); socket.emit('wallet:get', { user: ME }); showBanner('Refreshed'); return; }
+        if (a === 'reload' || a === 'refresh') { resync(); showBanner('Refreshed'); return; }
         if (a === 'room') {
           const r = S.rooms[Number(el.dataset.i)];
           if (r) {
@@ -782,6 +845,12 @@
           return;
         }
         if (a === 'leave') {
+          // FIX: a stray tap on Leave next to BINGO/Refresh must not silently drop you out of a running game.
+          if (S.phase === 'play' && S.mine.length) {
+            let ok = true;
+            try { ok = confirm('Leave the running game screen? Your boards stay in the game.'); } catch (err) { ok = true; }
+            if (!ok) return;
+          }
           if (S.phase === 'lobby' && S.mine.length) socket.emit('room:leave');
           S.left = true;
           scheduleRender();
