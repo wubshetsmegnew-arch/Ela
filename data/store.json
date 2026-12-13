@@ -405,6 +405,20 @@
       "createdAt": "2026-12-13T11:43:11.994Z",
       "history": [
         {
+          "type": "deposit_request",
+          "amount": 2888,
+          "txNumber": "SHhwhwhwhw",
+          "reqId": "DEP_1797162281074_6446670105",
+          "time": "2026-12-13T11:44:41.075Z"
+        },
+        {
+          "type": "deposit_request",
+          "amount": 2888,
+          "txNumber": "SHhwhwhwhw",
+          "reqId": "DEP_1797162280871_6446670105",
+          "time": "2026-12-13T11:44:40.871Z"
+        },
+        {
           "type": "welcome_bonus",
           "amount": 10,
           "note": "የጀማሪ ቦነስ (አንድ ጊዜ ብቻ)",
@@ -447,6 +461,28 @@
       "photoUrl": "/uploads/DEP_1796837435324_5614956902.jpg",
       "status": "approved",
       "createdAt": "2026-12-09T17:30:35.799Z"
+    },
+    "DEP_1797162280871_6446670105": {
+      "id": "DEP_1797162280871_6446670105",
+      "type": "deposit",
+      "userId": "6446670105",
+      "userName": "Ani",
+      "amount": 2888,
+      "txNumber": "SHhwhwhwhw",
+      "photoUrl": "",
+      "status": "pending",
+      "createdAt": "2026-12-13T11:44:40.871Z"
+    },
+    "DEP_1797162281074_6446670105": {
+      "id": "DEP_1797162281074_6446670105",
+      "type": "deposit",
+      "userId": "6446670105",
+      "userName": "Ani",
+      "amount": 2888,
+      "txNumber": "SHhwhwhwhw",
+      "photoUrl": "",
+      "status": "pending",
+      "createdAt": "2026-12-13T11:44:41.074Z"
     }
   },
   "claimedBonusUsers": {
