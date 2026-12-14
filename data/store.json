@@ -571,6 +571,29 @@
           "time": "2026-12-14T06:30:18.939Z"
         }
       ]
+    },
+    "guest_thlk9h": {
+      "id": "guest_thlk9h",
+      "firstName": "Player",
+      "username": "",
+      "main": 0,
+      "bonus": 10,
+      "dep": 0,
+      "withd": 0,
+      "winsCount": 0,
+      "totalWon": 0,
+      "status": "active",
+      "bonusClaimed": true,
+      "welcomeBonusGiven": true,
+      "createdAt": "2026-12-14T08:53:54.361Z",
+      "history": [
+        {
+          "type": "welcome_bonus",
+          "amount": 10,
+          "note": "የጀማሪ ቦነስ (አንድ ጊዜ ብቻ)",
+          "time": "2026-12-14T08:53:54.361Z"
+        }
+      ]
     }
   },
   "requests": {
@@ -742,6 +765,10 @@
     },
     "7442076452": {
       "claimedAt": "2026-12-14T06:30:18.939Z",
+      "amount": 10
+    },
+    "guest_thlk9h": {
+      "claimedAt": "2026-12-14T08:53:54.361Z",
       "amount": 10
     }
   }
