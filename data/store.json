@@ -405,6 +405,12 @@
       "createdAt": "2026-12-13T11:43:11.994Z",
       "history": [
         {
+          "type": "deposit_rejected",
+          "amount": 280,
+          "note": "deposit rejected",
+          "time": "2026-12-14T08:52:17.065Z"
+        },
+        {
           "type": "deposit_request",
           "amount": 280,
           "txNumber": "SHhwhwhwhw",
@@ -617,7 +623,7 @@
       "amount": 280,
       "txNumber": "SHhwhwhwhw",
       "photoUrl": "",
-      "status": "pending",
+      "status": "rejected",
       "createdAt": "2026-12-13T11:45:10.673Z"
     }
   },
