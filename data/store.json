@@ -408,6 +408,12 @@
           "type": "deposit_rejected",
           "amount": 2888,
           "note": "deposit rejected",
+          "time": "2026-12-14T08:52:32.410Z"
+        },
+        {
+          "type": "deposit_rejected",
+          "amount": 2888,
+          "note": "deposit rejected",
           "time": "2026-12-14T08:52:26.673Z"
         },
         {
@@ -597,7 +603,7 @@
       "amount": 2888,
       "txNumber": "SHhwhwhwhw",
       "photoUrl": "",
-      "status": "pending",
+      "status": "rejected",
       "createdAt": "2026-12-13T11:44:43.400Z"
     },
     "DEP_1797162284351_6446670105": {
