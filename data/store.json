@@ -506,6 +506,29 @@
           "time": "2026-12-13T11:55:25.789Z"
         }
       ]
+    },
+    "7442076452": {
+      "id": "7442076452",
+      "firstName": "Simachew",
+      "username": "",
+      "main": 0,
+      "bonus": 10,
+      "dep": 0,
+      "withd": 0,
+      "winsCount": 0,
+      "totalWon": 0,
+      "status": "active",
+      "bonusClaimed": true,
+      "welcomeBonusGiven": true,
+      "createdAt": "2026-12-14T06:30:18.938Z",
+      "history": [
+        {
+          "type": "welcome_bonus",
+          "amount": 10,
+          "note": "የጀማሪ ቦነስ (አንድ ጊዜ ብቻ)",
+          "time": "2026-12-14T06:30:18.939Z"
+        }
+      ]
     }
   },
   "requests": {
@@ -673,6 +696,10 @@
     },
     "guest_3brfhz": {
       "claimedAt": "2026-12-13T11:55:25.789Z",
+      "amount": 10
+    },
+    "7442076452": {
+      "claimedAt": "2026-12-14T06:30:18.939Z",
       "amount": 10
     }
   }
