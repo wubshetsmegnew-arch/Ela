@@ -1,3 +1,13 @@
+// CRASH GUARD + DIAGNOSTICS: an unexpected error is written to the log instead of killing the
+// server (which wipes the running round). Look for [CRASH-GUARD], [BOOT] and [MEM] in Render Logs.
+process.on('unhandledRejection', (reason) => {
+  console.error('[CRASH-GUARD] unhandledRejection:', reason && reason.stack ? reason.stack : reason);
+});
+process.on('uncaughtException', (err) => {
+  console.error('[CRASH-GUARD] uncaughtException:', err && err.stack ? err.stack : err);
+});
+console.log('[BOOT] server process starting', new Date().toISOString(), 'node', process.version);
+
 const express = require('express');
 const http = require('http');
 const https = require('https');
@@ -2715,6 +2725,13 @@ io.on('connection', (socket) => {
     }
   });
 });
+
+setInterval(() => {
+  const m = process.memoryUsage();
+  console.log('[MEM] rss', Math.round(m.rss / 1048576) + 'MB', 'heap', Math.round(m.heapUsed / 1048576) + 'MB',
+    'phase', gameState.phase, 'code', gameState.gameCode, 'called', gameState.calledNumbers.length,
+    'sockets', io.sockets.sockets.size);
+}, 30000);
 
 // WATCHDOG: runs every 5s and fixes a round that got stuck for any reason.
 //  - PLAYING but no number is scheduled      -> resume calling numbers
