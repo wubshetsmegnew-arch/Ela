@@ -594,6 +594,29 @@
           "time": "2026-12-14T08:53:54.361Z"
         }
       ]
+    },
+    "5664342752": {
+      "id": "5664342752",
+      "firstName": "Afe",
+      "username": "afe0864",
+      "main": 0,
+      "bonus": 10,
+      "dep": 0,
+      "withd": 0,
+      "winsCount": 0,
+      "totalWon": 0,
+      "status": "active",
+      "bonusClaimed": true,
+      "welcomeBonusGiven": true,
+      "createdAt": "2026-12-28T19:36:21.856Z",
+      "history": [
+        {
+          "type": "welcome_bonus",
+          "amount": 10,
+          "note": "የጀማሪ ቦነስ (አንድ ጊዜ ብቻ)",
+          "time": "2026-12-28T19:36:21.856Z"
+        }
+      ]
     }
   },
   "requests": {
@@ -769,6 +792,10 @@
     },
     "guest_thlk9h": {
       "claimedAt": "2026-12-14T08:53:54.361Z",
+      "amount": 10
+    },
+    "5664342752": {
+      "claimedAt": "2026-12-28T19:36:21.856Z",
       "amount": 10
     }
   }
