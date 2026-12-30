@@ -617,6 +617,52 @@
           "time": "2026-12-28T19:36:21.856Z"
         }
       ]
+    },
+    "8527123110": {
+      "id": "8527123110",
+      "firstName": "Ashu🤫",
+      "username": "",
+      "main": 0,
+      "bonus": 10,
+      "dep": 0,
+      "withd": 0,
+      "winsCount": 0,
+      "totalWon": 0,
+      "status": "active",
+      "bonusClaimed": true,
+      "welcomeBonusGiven": true,
+      "createdAt": "2026-12-30T08:29:22.846Z",
+      "history": [
+        {
+          "type": "welcome_bonus",
+          "amount": 10,
+          "note": "የጀማሪ ቦነስ (አንድ ጊዜ ብቻ)",
+          "time": "2026-12-30T08:29:22.846Z"
+        }
+      ]
+    },
+    "8881189477": {
+      "id": "8881189477",
+      "firstName": "Shebelaw",
+      "username": "",
+      "main": 0,
+      "bonus": 10,
+      "dep": 0,
+      "withd": 0,
+      "winsCount": 0,
+      "totalWon": 0,
+      "status": "active",
+      "bonusClaimed": true,
+      "welcomeBonusGiven": true,
+      "createdAt": "2026-12-30T08:29:23.522Z",
+      "history": [
+        {
+          "type": "welcome_bonus",
+          "amount": 10,
+          "note": "የጀማሪ ቦነስ (አንድ ጊዜ ብቻ)",
+          "time": "2026-12-30T08:29:23.522Z"
+        }
+      ]
     }
   },
   "requests": {
@@ -796,6 +842,14 @@
     },
     "5664342752": {
       "claimedAt": "2026-12-28T19:36:21.856Z",
+      "amount": 10
+    },
+    "8527123110": {
+      "claimedAt": "2026-12-30T08:29:22.846Z",
+      "amount": 10
+    },
+    "8881189477": {
+      "claimedAt": "2026-12-30T08:29:23.522Z",
       "amount": 10
     }
   }
